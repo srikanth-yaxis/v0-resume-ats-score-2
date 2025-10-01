@@ -37,6 +37,7 @@ import {
   Sparkles,
   Search,
   TrendingUp,
+  Car,
 } from "lucide-react"
 import VisaAvailabilitySection from "@/components/VisaAvailabilitySection"
 
@@ -47,6 +48,1043 @@ import FlipCarousel from "@/components/ui/flip-carousel"
 import FloatingCards from "@/components/ui/floating-cards"
 import TypewriterCards from "@/components/ui/typewriter-cards"
 import MasonryGrid from "@/components/ui/masonry-grid"
+
+export default function YTPHomePage() {
+  const [currentStep, setCurrentStep] = useState<StepId>("upload")
+  const [completed, setCompleted] = useState<Set<StepId>>(new Set())
+  const [skills, setSkills] = useState([])
+  const [title, setTitle] = useState("")
+  const [preferredTitle, setPreferredTitle] = useState<{ id: string; name: string } | null>(null);
+
+
+  const [expertiseData, setExpertiseData] = useState<any>({
+    avatar1: { role: "", experience: "", skills: [] },
+    avatar2: { role: "", experience: "", skills: [] },
+    avatar3: { role: "", experience: "", skills: [] },
+  })
+  const [visaData, setVisaData] = useState<any>({ status: "", location: "", availability: "", relocate: "" })
+  const [profileData, setProfileData] = useState<any>(null)
+
+  /* Upload & parsing states */
+  const [uploadedFile, setUploadedFile] = useState<File | null>(null)
+  const [isDragOver, setIsDragOver] = useState(false)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+
+  type Phase = "idle" | "uploading" | "parsing" | "done" | "error"
+  const [phase, setPhase] = useState<Phase>("idle")
+
+  const [uploadPct, setUploadPct] = useState(0)   // real upload
+  const [parsePct, setParsePct] = useState(0)     // synthetic while waiting
+  const parsingIntervalRef = useRef<NodeJS.Timeout | null>(null)
+  const [displayPct, setDisplayPct] = useState(0) // weighted % we show
+  const [parsedResume, setParsedResume] = useState<any>(null)
+  const [requiresLicense, setRequiresLicense] = useState(false)
+
+
+  const currentIdx = steps.findIndex((s) => s.id === currentStep)
+  const canGoBack = currentIdx > 0 && currentStep !== "success"
+
+  const markCompleteAndNext = (id: StepId) => {
+    setCompleted((prev) => new Set(prev).add(id))
+    const idx = steps.findIndex((s) => s.id === id)
+    const next = steps[Math.min(idx + 1, steps.length - 1)].id
+    setCurrentStep(next)
+  }
+
+  const goBack = () => setCurrentStep(steps[Math.max(currentIdx - 1, 0)].id)
+  const goNext = () => setCurrentStep(steps[Math.min(currentIdx + 1, steps.length - 1)].id)
+
+  /* File validations */
+  const ALLOWED_MIME = useMemo(
+    () =>
+      new Set([
+        "application/pdf",
+        "application/msword",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      ]),
+    [],
+  )
+  const ALLOWED_EXT = useMemo(() => new Set([".pdf", ".doc", ".docx"]), [])
+
+  const isAllowedResume = (file: File) => {
+    if (ALLOWED_MIME.has(file.type)) return true
+    const name = file.name.toLowerCase()
+    return Array.from(ALLOWED_EXT).some((ext) => name.endsWith(ext))
+  }
+
+  /* Weighted progress (70% upload + 30% parsing) */
+  useEffect(() => {
+    const weighted = Math.min(100, Math.floor(uploadPct * 0.7 + parsePct * 0.3))
+    setDisplayPct((prev) => (weighted < prev ? prev : weighted))
+  }, [uploadPct, parsePct])
+
+  const stopParsingTick = () => {
+    if (parsingIntervalRef.current) {
+      clearInterval(parsingIntervalRef.current)
+      parsingIntervalRef.current = null
+    }
+  }
+
+  const startParsingTick = () => {
+    stopParsingTick()
+    setPhase("parsing")
+    setParsePct((p) => (p < 1 ? 1 : p))
+    parsingIntervalRef.current = setInterval(() => {
+      setParsePct((p) => (p >= 99 ? 99 : p + 1))
+    }, 180)
+  }
+
+  /* Upload Handlers */
+  const uploadResume = (file: File) => {
+    setPhase("uploading")
+    setUploadError(null)
+    setParsedResume(null)
+    setUploadPct(0)
+    setParsePct(0)
+    setDisplayPct(0)
+
+    const form = new FormData()
+    form.append("file", file)
+    form.append("models", RESUME_MODEL)
+
+    const xhr = new XMLHttpRequest()
+    xhr.open("POST", PARSE_ENDPOINT, true)
+
+
+    xhr.onload = function () {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const json = JSON.parse(xhr.responseText);
+        console.log(typeof (json), typeof (skills));
+        setSkills(json?.results?.nova?.Skills)
+        setTitle(json?.results?.nova?.["Work Experiences"]?.[0]?.["Job Title"])
+        // console.log("✅ Response:", json.results.nova.Skills, json?.results?.nova?.["Work Experiences"]?.[0]?.["Job Title"]);
+        // console.log(title, skills);
+      } else {
+        console.error("❌ Request failed:", xhr.status, xhr.statusText);
+      }
+    };
+
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) {
+        const pct = Math.max(0, Math.min(100, Math.round((e.loaded / e.total) * 100)))
+        setUploadPct(pct)
+        if (pct >= 100 && phase !== "parsing") {
+          startParsingTick()
+        }
+      } else {
+        setUploadPct((p) => (p < 60 ? p + 1 : p))
+      }
+    }
+
+    xhr.onreadystatechange = () => {
+      if (xhr.readyState !== 4) return
+      stopParsingTick()
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          const data = JSON.parse(xhr.responseText || "{}")
+          setParsedResume(data)
+          setPhase("done")
+          setUploadPct((p) => (p < 100 ? 100 : p))
+          setParsePct(100)
+          setDisplayPct(100)
+          markCompleteAndNext("upload")
+        } catch {
+          setPhase("error")
+          setUploadError("Upload succeeded but response could not be parsed.")
+        }
+      } else {
+        setPhase("error")
+        setUploadError(`Upload failed (${xhr.status} ${xhr.statusText || ""}).`)
+      }
+    }
+
+    xhr.onerror = () => {
+      stopParsingTick()
+      setPhase("error")
+      setUploadError("Network error while uploading. Please try again.")
+    }
+
+    xhr.send(form)
+
+    setTimeout(() => {
+      if (phase === "uploading" && uploadPct < 100) {
+      } else if (phase !== "parsing" && phase !== "done" && phase !== "error") {
+        startParsingTick()
+      }
+    }, 1000)
+  }
+
+  const handleFileUpload = (file: File) => {
+    setUploadedFile(file)
+    if (!isAllowedResume(file)) {
+      setUploadError("Only PDF or DOC/DOCX are allowed.")
+      return
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setUploadError("File too large. Max 10MB.")
+      return
+    }
+    uploadResume(file)
+  }
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault()
+    setIsDragOver(false)
+    const files = e.dataTransfer.files
+    if (files.length > 0) handleFileUpload(files[0])
+  }
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files
+    if (files && files.length > 0) handleFileUpload(files[0])
+  }
+
+  /* Stage Complete Callbacks */
+  const handleExpertiseComplete = (data: any) => {
+    setExpertiseData(data)
+    markCompleteAndNext("expertise")
+  }
+  const handleVisaComplete = (data: any) => {
+    setVisaData(data)
+    markCompleteAndNext("visa-availability")
+  }
+  const handleProfileSection1Complete = (data: any) => {
+    setProfileData((prev: any) => ({ ...prev, section1: data }))
+    markCompleteAndNext("profile")
+  }
+  // const handleProfileSection2Complete = (data: any) => {
+  //   setProfileData((prev: any) => ({ ...prev, section2: data }))
+  //   markCompleteAndNext("profile-2")
+  // }
+  const handleOddsMeterContinue = () => markCompleteAndNext("odds-meter")
+  const handleYPathContinue = () => markCompleteAndNext("y-path")
+
+
+
+
+  // Example data mapping from your state
+  const profile: ProfileSummary = {
+    avatarLabel: "Avatar 1",
+    title: "Senior Software Developer",
+    experience: "6-10 years",
+    visaStatus: "Work Visa",
+    availability: "2 weeks notice",
+  };
+
+  const competitiveness: Competitiveness = {
+    oddsMeter: "35% vs Locals",
+    giScore: "42/100",
+    profileStrength: "Needs Enhancement",
+    recommendedPath: "JSS Premium",
+  };
+
+  const yPath: YPathBuckets = {
+    immediate: [
+      "Professional resume rewrite (+25 points)",
+      "LinkedIn optimization",
+      "Job search strategy (JSS)",
+      "Interview preparation",
+    ],
+    medium: [
+      "Skills certification programs",
+      "Professional networking",
+      "Visa pathway consultation",
+      "Industry mentorship",
+    ],
+    long: [
+      "PR/citizenship pathway",
+      "Leadership development",
+      "Advanced certifications",
+      "Career advancement",
+    ],
+  };
+
+  const [industries, setIndustries] = useState("")
+
+  const handleIndustryChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    let value = e.target.value
+
+    let parts = value.split(",").map((p) => p.trim())
+
+    const filled = parts.filter((p) => p !== "")
+    if (filled.length > 3) {
+      return
+    }
+
+    setIndustries(value)
+  }
+
+
+  const suggestedServices: ProductSuggestion[] = [
+    {
+      id: "jss-premium",
+      name: "JSS Premium",
+      bullets: [
+        "Resume rewrite, LinkedIn optimization",
+        "Job search strategy & coaching",
+        "Interview preparation",
+        "90-day job placement support",
+      ],
+      href: "https://store.y-axis.com/",
+      ctaText: "Start JSS Premium",
+      highlight: true,
+    },
+    {
+      id: "skills-cert",
+      name: "Skills Certification",
+      bullets: ["Pick role-aligned certs", "Exam prep roadmap", "Career signaling"],
+      href: "https://store.y-axis.com/",
+      ctaText: "Explore",
+      variant: "outline",
+    },
+    {
+      id: "visa-consult",
+      name: "Visa Consultation",
+      bullets: ["Best-fit pathway", "Country-wise options", "Timeline & eligibility"],
+      href: "https://store.y-axis.com/",
+      ctaText: "Book consult",
+      variant: "outline",
+    },
+  ];
+  return (
+    <div className="min-h-screen bg-white">
+      {/* Header */}
+      <header className="border-b bg-white shadow-sm sticky top-0 z-50">
+        <div className="container mx-auto p-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-4">
+              <Image src="/y-axis-logo.png" alt="Y-axis Logo" width={100} height={25} />
+              <div className="border-l border-gray-200 pl-4">
+                <h1 className="text-xl font-bold text-gray-900">Talent Pool</h1>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main className="container mx-auto px-3 py-8 max-w-7xl">
+        <div className="grid grid-cols-1 lg:[grid-template-columns:20%_80%] ">
+          <StepperSidebar current={currentStep} completed={completed} onJump={(id) => setCurrentStep(id)} />
+          <section>
+            <div className="lg:hidden">
+              <Stepper current={currentStep} completed={completed} onJump={(id) => setCurrentStep(id)} />
+            </div>
+
+            {/* ---------------- Upload ---------------- */}
+            {currentStep === "upload" && (
+              <Card className="mb-10 hover-lift animate-slide-up shadow-lg border-0 ">
+                <FloatingCards pauseOnHover={true} />
+                <CardHeader className="text-center ">
+                  <CardTitle className="text-balance mb-2 text-gray-900">Upload Your Resume</CardTitle>
+                  <CardDescription className="text-sm text-gray-600 max-w-2xl mx-auto">
+                    Start by uploading your resume. We'll use it to tailor the next steps of your profile.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="pb-3">
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    aria-label="Upload your resume by dropping a file here or clicking to browse"
+                    className={cn(
+                      "mx-auto w-full max-w-2xl border-2 border-dashed rounded-lg p-6 text-center transition-all duration-300 cursor-pointer",
+                      isDragOver ? "border-primary bg-primary/5" : "border-gray-300 bg-gray-50/50",
+                      "hover:border-primary hover:bg-primary/5",
+                    )}
+                    onDrop={handleDrop}
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      setIsDragOver(true)
+                    }}
+                    onDragLeave={() => setIsDragOver(false)}
+                    onClick={() => document.getElementById("resume-upload")?.click()}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault()
+                        document.getElementById("resume-upload")?.click()
+                      }
+                    }}
+                  >
+                    {phase === "idle" || phase === "error" ? (
+                      <>
+                        <Upload className="w-8 h-8 mx-auto mb-4 text-gray-400" />
+                        <h3 className="text-lg font-semibold mb-1 text-gray-900">Drop your resume here</h3>
+                        <p className="text-gray-600 mb-4 text-sm">or click to browse files</p>
+                        <input
+                          type="file"
+                          accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                          onChange={handleFileSelect}
+                          className="hidden"
+                          id="resume-upload"
+                        />
+                        <Button size="sm" className="hover-lift" asChild>
+                          <label htmlFor="resume-upload" className="cursor-pointer">Choose File</label>
+                        </Button>
+                        <p className="text-xs text-gray-500 mt-3">PDF & DOC/DOCX only, max 10MB</p>
+                        {uploadedFile && phase === "idle" && (
+                          <p className="mt-3 text-xs text-gray-700">
+                            Selected: <span className="font-medium">{uploadedFile.name}</span>
+                          </p>
+                        )}
+                        {uploadError && <p className="mt-3 text-sm text-red-600">{uploadError}</p>}
+                      </>
+                    ) : phase === "done" ? (
+                      <div className="max-w-xl mx-auto text-center space-y-4">
+                        <div className="rounded-lg border border-red-500 bg-red-50 px-4 py-3">
+                          <p className="text-sm text-red-600 font-medium">
+                            Your resume has been parsed. Please move to the next section.
+                          </p>
+                          {uploadedFile && (
+                            <p className="text-xs text-red-700/80 mt-1">
+                              File: <span className="font-medium">{uploadedFile.name}</span>
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-center gap-3">
+                          <Button onClick={() => setCurrentStep("expertise")}>
+                            Go to Expertise
+                            <ChevronRight className="w-4 h-4 ml-2" />
+                          </Button>
+                          <Button
+                            variant="outline"
+                            onClick={() => {
+                              // optional: allow re-upload/reset
+                              setPhase("idle")
+                              setUploadError(null)
+                              setUploadPct(0)
+                              setParsePct(0)
+                              setDisplayPct(0)
+                              setParsedResume(parsedResume) // keep parsed data if you want
+                            }}
+                          >
+                            Re-upload
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <UploadProgressCarousel
+                        progress={displayPct}
+                        phaseLabel={
+                          phase === "uploading"
+                            ? "Uploading your resume…"
+                            : phase === "parsing"
+                              ? "Parsing your resume…"
+                              : "Finalizing…"
+                        }
+                      />
+                    )}
+
+                  </div>
+
+                  {/* reasons / carousels */}
+                  <div className="mt-8 space-y-3">
+                    <MiniInfoCarousel
+                      icon="spark"
+                      speed={30}
+                      items={[
+                        "Instant skill extraction",
+                        "ATS-readiness check",
+                        "Bullet impact analysis",
+                        "Action verbs suggestions",
+                        "Gap detection & fixes",
+                        "Role alignment insights",
+                        "Formatting feedback",
+                      ]}
+                    />
+                    <MiniInfoCarousel
+                      icon="search"
+                      speed={28}
+                      items={[
+                        "Match to real job posts",
+                        "Market demand mapping",
+                        "Keyword coverage score",
+                        "Title normalization",
+                        "Experience calibration",
+                        "Certs & licenses highlight",
+                        "Domain-specific tips",
+                      ]}
+                    />
+                  </div>
+
+                </CardContent>
+              </Card>
+            )}
+
+
+
+
+            {/* ---------------- Expertise ---------------- */}
+            {currentStep === "expertise" && (
+              <Card className="mb-12 hover-lift animate-slide-up shadow-lg border-0">
+                <div className="space-y-6">
+                  <Card className="border-0 shadow-none">
+                    <CardHeader className="text-center">
+                      <CardTitle className="text-2xl text-balance">Your ATS Score</CardTitle>
+                      <CardDescription>
+                        Based on analysis of your resume: {uploadedFile?.name}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="text-center">
+                      <div className="relative w-32 h-32 mx-auto mb-6">
+                        <svg className="w-32 h-32 transform -rotate-90" viewBox="0 0 120 120">
+                          <circle
+                            cx="60"
+                            cy="60"
+                            r="50"
+                            stroke="currentColor"
+                            strokeWidth="8"
+                            fill="none"
+                            className="text-muted"
+                          />
+                          <circle
+                            cx="60"
+                            cy="60"
+                            r="50"
+                            stroke="currentColor"
+                            strokeWidth="8"
+                            fill="none"
+                            strokeDasharray={`${42 * 3.14159} ${314.159}`}
+                            className="text-destructive"
+                          />
+                        </svg>
+                        <div className="absolute inset-0 flex items-center justify-center">
+                          <div className="text-center">
+                            <div className="text-3xl font-bold text-destructive">42</div>
+                            <div className="text-sm text-muted-foreground">out of 100</div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-4 mb-6 w-full max-w-3xl mx-auto">
+                        <h3 className="font-semibold text-destructive mb-2">Score Analysis</h3>
+                        <ul className="text-sm text-left space-y-1">
+                          <li>• Missing key industry keywords</li>
+                          <li>• Formatting issues detected</li>
+                          <li>• Skills section needs improvement</li>
+                          <li>• Work experience lacks quantifiable achievements</li>
+                        </ul>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </div>
+
+                <CardHeader className="text-center pb-8 pt-5">
+                  <CardTitle className="text-3xl text-balance mb-4 text-gray-900">Profile Yourself as an Expert</CardTitle>
+                  <CardDescription className="text-lg text-gray-600 max-w-2xl mx-auto">
+                    Define your primary expertise and supporting skills. Employers search for experts first - make sure you
+                    lead with your strongest professional identity.
+                  </CardDescription>
+                </CardHeader>
+
+                <CardContent className="pb-12">
+                  <div className="space-y-8 max-w-3xl mx-auto">
+                    {/*Primary Skills*/}
+                    <div className="border-2 border-primary/20 rounded-xl p-6">
+                      <div className="flex items-center mb-4">
+                        <Star className="w-5 h-5 text-primary mr-2" />
+                        <h3 className="text-xl font-semibold text-gray-900">Your Expertise</h3>
+                      </div>
+                      <div className="grid gap-4">
+                        <div>
+                          <TitleSelector
+                            value={title ? { id: "prefilled", name: title } : null}
+                            onChange={(sel) => setTitle(sel?.name ?? "")}
+                            title={title}
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-4 mt-5">
+                        <div className="w-full max-w-2xl">
+                          <label htmlFor="industry" className="block mb-1 text-sm font-medium text-gray-700">
+                            Your Preferred Industry
+                          </label>
+                          <Input
+                            id="industry"
+                            type="text"
+                            value={industries}
+                            onChange={handleIndustryChange}
+                            placeholder="Enter up to 3 industries, separated by commas"
+                            className="block w-full rounded-lg border border-gray-300 p-2.5 focus:outline-none focus:ring-2 focus:ring-red-200"
+                          />
+                        </div>
+
+
+                        <div className="w-full max-w-2xl">
+                          <label htmlFor="industry" className="block mb-1 text-sm font-medium text-gray-700">
+                            Your Preferred Title
+                          </label>
+                          <TitleSelector
+                            // label="Your Preferred Title"
+                            value={preferredTitle}
+                            onChange={setPreferredTitle}
+                            showExperience={false}
+                            variant="plain"
+                            placeholder="Search preferred title (e.g., Solution Architect)"
+                          />
+                        </div>
+
+                      </div>
+
+                      <div className="mt-4">
+                        <div className="mt-2">
+                          <SkillSelector
+                            placeholder="Search and add primary skills"
+                            className=""
+                            seedItems={skills.map((name, i) => ({ id: String(i), name }))}
+                            onChangeBoth={(primary, secondary) => {
+                              setExpertiseData((prev: any) => ({
+                                ...prev,
+                                avatar1: {
+                                  ...prev.avatar1,
+                                  skills: primary.map((s) => ({ name: s.name, years: s.years ?? 0, proficiency: s.proficiency || "Novice" })),
+                                  secondarySkills: secondary.map((s) => ({ name: s.name, years: s.years ?? 0, proficiency: s.proficiency || "Novice" })),
+                                },
+                              }))
+                            }}
+                            onCertChange={(cert) => {
+                              setExpertiseData((prev: any) => ({
+                                ...prev,
+                                avatar1: {
+                                  ...prev.avatar1,
+                                  certification: cert,
+                                },
+                              }))
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                    </div>
+                    <Card className="border-primary">
+                      <CardHeader>
+                        <CardTitle className="flex items-center text-primary">
+                          Professional Licensure
+                        </CardTitle>
+                        <div className="mt-4 space-y-4">
+                          <div className="flex items-center gap-3">
+                            <input
+                              id="requiresLicense"
+                              type="checkbox"
+                              checked={requiresLicense}
+                              onChange={(e) => setRequiresLicense(e.target.checked)}
+                              className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
+                            />
+                            <Label htmlFor="requiresLicense" className="text-sm text-gray-700">
+                              Does your occupation require licensure?
+                            </Label>
+                          </div>
+
+                          {requiresLicense && (
+                            <div className="space-y-4 mt-4">
+                              <div>
+                                <Label htmlFor="licenseName" className="block mb-1 text-sm font-medium text-gray-700">
+                                  Name of License
+                                </Label>
+                                <Input
+                                  id="licenseName"
+                                  type="text"
+                                  placeholder="Enter license name"
+                                  className="w-full"
+                                />
+                              </div>
+
+                              {/* Issuing Authority */}
+                              <div>
+                                <Label htmlFor="issuingAuthority" className="block mb-1 text-sm font-medium text-gray-700">
+                                  Issuing Authority
+                                </Label>
+                                <Input
+                                  id="issuingAuthority"
+                                  type="text"
+                                  placeholder="Enter issuing authority"
+                                  className="w-full"
+                                />
+                              </div>
+
+                              {/* License Number */}
+                              <div>
+                                <Label htmlFor="licenseNumber" className="block mb-1 text-sm font-medium text-gray-700">
+                                  License Number
+                                </Label>
+                                <Input
+                                  id="licenseNumber"
+                                  type="text"
+                                  placeholder="Enter license number"
+                                  className="w-full"
+                                />
+                              </div>
+
+                              {/* Issue Date */}
+                              <div>
+                                <Label htmlFor="licenseExpiry" className="block mb-1 text-sm font-medium text-gray-700">
+                                  Issue Date
+                                </Label>
+                                <Input
+                                  id="licenseExpiry"
+                                  type="date"
+                                  className="w-full"
+                                />
+                              </div>
+                              {/*Expiry Date */}
+                              <div>
+                                <Label htmlFor="licenseExpiry" className="block mb-1 text-sm font-medium text-gray-700">
+                                  Expiry Date
+                                </Label>
+                                <Input
+                                  id="licenseExpiry"
+                                  type="date"
+                                  className="w-full"
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </CardHeader>
+                    </Card>
+                    <Card className="border-primary">
+                      <CardHeader>
+                        <CardTitle className="flex items-center text-primary">
+                        Which languages are you proficient in?
+                        </CardTitle>
+                        <div className="mt-4 space-y-4">
+                            <div className="space-y-4">
+                              <div>
+                                <Input
+                                  id="language"
+                                  type="text"
+                                  placeholder="Enter your Languages"
+                                  className="w-full"
+                                />
+                              </div>
+                            </div>
+                         
+                        </div>
+                      </CardHeader>
+                    </Card>
+                    <Card className="border-primary">
+                      <CardHeader>
+                        <CardTitle className="flex items-center text-primary">
+                          <TrendingUp className="w-5 h-5 mr-2" />
+                          Improve Your ATS Score
+                        </CardTitle>
+                        <CardDescription>
+                          Our professional resume writing service can help you achieve a score of 85+ and get noticed by
+                          employers
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="grid md:grid-cols-2 gap-4 mb-6">
+                          <div className="space-y-2">
+                            <h4 className="font-semibold">What you'll get:</h4>
+                            <ul className="text-sm space-y-1">
+                              <li>✓ ATS-optimized formatting</li>
+                              <li>✓ Industry-specific keywords</li>
+                              <li>✓ Professional content review</li>
+                              <li>✓ Unlimited revisions</li>
+                            </ul>
+                          </div>
+                          <div className="space-y-2">
+                            <h4 className="font-semibold">Results you can expect:</h4>
+                            <ul className="text-sm space-y-1">
+                              <li>📈 85+ ATS score guaranteed</li>
+                              <li>📧 3x more interview calls</li>
+                              <li>⚡ 48-hour turnaround</li>
+                              <li>💼 Industry expert writers</li>
+                            </ul>
+                          </div>
+                        </div>
+                        <div className="flex flex-col sm:flex-row gap-3">
+                          <Button asChild className="flex-1">
+                            <a href="https://store.y-axis.com/" target="_blank" rel="noopener noreferrer">
+                              Get Professional Resume Writing
+                              <ExternalLink className="w-4 h-4 ml-2" />
+                            </a>
+                          </Button>
+
+                        </div>
+                      </CardContent>
+                    </Card>
+                    <div className="mt-6 flex items-center justify-between mx-auto">
+                      <Button variant="outline" className="bg-transparent" onClick={goBack}>
+                        <ChevronLeft className="w-4 h-4 mr-2" /> Back
+                      </Button>
+                      <Button size="lg" onClick={() => handleExpertiseComplete(expertiseData)} className="hover-lift">
+                        Continue to Visa & Availability <ChevronRight className="w-4 h-4 ml-2" />
+                      </Button>
+                    </div>
+
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* ---------------- Visa & Location ---------------- */}
+            {currentStep === "visa-availability" && (
+              <VisaAvailabilitySection
+                value={visaData}
+                onChange={(next) => setVisaData(next)}
+                onBack={goBack}
+                onContinue={(data) => handleVisaComplete(data)}
+              />
+            )}
+
+
+            {/* ---------------- Profile 1 ---------------- */}
+            {currentStep === "profile" && (
+              <div className="animate-slide-up">
+                <div className="text-center mb-5">
+                  <h2 className="text-xl font-bold text-balance mb-4 text-gray-900">Build Your Professional Profile</h2>
+                  <p className="text-sm text-gray-600 max-w-3xl mx-auto">
+                    Section 1: Personal Information, Education, Work Experience & Projects
+                  </p>
+                </div>
+                <div className="grid md:grid-cols-2 gap-4 ">
+                  <div className="md:cols-7/12 ">
+                    <ProfileSection1 onComplete={handleProfileSection1Complete} apiData={parsedResume?.results?.nova || []} />
+                  </div>
+                  <div className="md:cols-4/12 shadow-md">
+                    <FilePreview file={uploadedFile} />
+                  </div>
+                </div>
+                <div className="mt-6 flex items-center justify-between">
+                  <Button variant="outline" className="bg-transparent" onClick={goBack}>
+                    <ChevronLeft className="w-4 h-4 mr-2" /> Back
+                  </Button>
+                  <Button variant="ghost" onClick={goNext}>
+                    Skip
+                  </Button>
+                  <Button size="lg" onClick={() => handleProfileSection1Complete(profileData)} className="hover-lift">
+                    Continue to Aseessment <ChevronRight className="w-4 h-4 ml-2" />
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {/* ---------------- Profile 2 ---------------- */}
+            {/* {currentStep === "profile-2" && (
+              <div className="animate-slide-up">
+                <div className="text-center mb-10">
+                  <h2 className="text-3xl font-bold text-balance mb-4 text-gray-900">Complete Your Profile</h2>
+                  <p className="text-lg text-gray-600 max-w-3xl mx-auto">
+                    Section 2: Preferences, Licenses, Languages, References & Sponsor Details
+                  </p>
+                </div>
+                <ProfileSection2 onComplete={handleProfileSection2Complete} />
+                <div className="mt-6 flex items-center justify-between">
+                  <Button variant="outline" className="bg-transparent" onClick={goBack}>
+                    <ChevronLeft className="w-4 h-4 mr-2" /> Back
+                  </Button>
+                  <Button variant="ghost" onClick={goNext}>
+                    Skip <ChevronRight className="w-4 h-4 ml-2" />
+                  </Button>
+                </div>
+              </div>
+            )} */}
+
+            {/* ---------------- Odds Meter ---------------- */}
+            {currentStep === "odds-meter" && (
+              <div className="space-y-8 animate-slide-up">
+                <Card className="shadow-lg border-0 hover-lift">
+                  <CardHeader className="text-center pb-8 pt-12">
+                    <CardTitle className="text-3xl text-balance mb-4 text-gray-900">
+                      Your Competitiveness Assessment
+                    </CardTitle>
+                    <CardDescription className="text-lg text-gray-600">
+                      Based on your expertise, visa status, and profile analysis
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="text-center pb-12">
+                    <div className="grid md:grid-cols-2 gap-8 mb-8">
+                      {/* Odds Meter */}
+                      <div>
+                        <h3 className="text-xl font-semibold mb-4">Odds Meter</h3>
+                        <div className="relative w-32 h-32 mx-auto mb-4">
+                          <svg className="w-32 h-32 transform -rotate-90" viewBox="0 0 120 120" aria-label="Odds vs locals 35 percent">
+                            <circle cx="60" cy="60" r="45" stroke="currentColor" strokeWidth="8" fill="none" className="text-gray-200" />
+                            <circle cx="60" cy="60" r="45" stroke="rgb(228, 65, 38)" strokeWidth="8" fill="none" strokeDasharray={`${35 * 2.83} 283`} className="transition-all duration-1000" />
+                          </svg>
+                          <div className="absolute inset-0 flex items-center justify-center">
+                            <div className="text-center">
+                              <div className="text-3xl font-bold" style={{ color: "rgb(228, 65, 38)" }}>35%</div>
+                              <div className="text-xs text-gray-500">vs Locals</div>
+                            </div>
+                          </div>
+                        </div>
+                        <p className="text-sm text-gray-600">Competitiveness against local candidates</p>
+                      </div>
+
+                      {/* GI Score */}
+                      <div>
+                        <h3 className="text-xl font-semibold mb-4">Global Indian Score</h3>
+                        <div className="relative w-32 h-32 mx-auto mb-4">
+                          <svg className="w-32 h-32 transform -rotate-90" viewBox="0 0 120 120" aria-label="Global Indian score 42">
+                            <circle cx="60" cy="60" r="45" stroke="currentColor" strokeWidth="8" fill="none" className="text-gray-200" />
+                            <circle cx="60" cy="60" r="45" stroke="rgb(228, 65, 38)" strokeWidth="8" fill="none" strokeDasharray={`${42 * 2.83} 283`} className="transition-all duration-1000" />
+                          </svg>
+                          <div className="absolute inset-0 flex items-center justify-center">
+                            <div className="text-center">
+                              <div className="text-3xl font-bold" style={{ color: "rgb(228, 65, 38)" }}>42</div>
+                              <div className="text-xs text-gray-500">out of 100</div>
+                            </div>
+                          </div>
+                        </div>
+                        <p className="text-sm text-gray-600">Immigration readiness score</p>
+                      </div>
+                    </div>
+                    <div className="bg-red-50 border border-red-200 rounded-xl p-6 mb-8 max-w-2xl mx-auto text-left">
+                      <h4 className="font-semibold mb-4" style={{ color: "rgb(228, 65, 38)" }}>Reality Check</h4>
+                      <div className="space-y-3 text-sm">
+                        <div className="flex items-start">
+                          <span className="text-red-500 mr-2 mt-1">•</span>
+                          <div><strong>Visa Status:</strong> Without PR/citizenship, you're competing in a smaller pool with visa sponsorship requirements</div>
+                        </div>
+                        <div className="flex items-start">
+                          <span className="text-red-500 mr-2 mt-1">•</span>
+                          <div><strong>Location Flexibility:</strong> Limited mobility reduces available opportunities by 60%</div>
+                        </div>
+                        <div className="flex items-start">
+                          <span className="text-red-500 mr-2 mt-1">•</span>
+                          <div><strong>Skills Gap:</strong> Your expertise needs positioning to match local market demands</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between max-w-2xl mx-auto">
+                      <Button variant="outline" className="bg-transparent" onClick={goBack}>
+                        <ChevronLeft className="w-4 h-4 mr-2" /> Back
+                      </Button>
+                      <Button size="lg" onClick={handleOddsMeterContinue} className="hover-lift">
+                        See Your Improvement Path <ChevronRight className="w-4 h-4 ml-2" />
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            )}
+
+
+            {(currentStep === "y-path") && (
+              <YPathReview
+                profile={{
+                  avatarLabel: "Avatar 1",
+                  title: "Senior Software Developer",
+                  experience: "6-10 years",
+                  visaStatus: "Work Visa",
+                  availability: "2 weeks notice",
+                }}
+                competitiveness={{
+                  oddsMeter: "35% vs Locals",
+                  giScore: "42/100",
+                  profileStrength: "Needs Enhancement",
+                  recommendedPath: "Career Services",
+                }}
+                yPath={{
+                  immediate: ["Resume rewrite (+25 points)", "LinkedIn optimization", "Job search strategy", "Interview prep"],
+                  medium: ["Skills certification", "Professional networking", "Visa pathway consultation", "Industry mentorship"],
+                  long: ["PR/citizenship pathway", "Leadership development", "Advanced certifications", "Career advancement"],
+                }}
+                suggestedServices={[
+                  { id: "resume", name: "Professional Resume Rewrite", bullets: ["ATS-optimized", "Role-targeted", "Expert editor"], ctaText: "Select" },
+                  { id: "linkedin", name: "LinkedIn Optimization", bullets: ["Headline & About", "SEO keywords", "Recruiter-ready"], ctaText: "Select", variant: "outline" },
+                  { id: "interview", name: "Interview Preparation", bullets: ["Mock interviews", "STAR method", "Feedback report"], ctaText: "Select" },
+                ]}
+                onSelectService={(id) => console.log("Selected service:", id)}
+                onBack={goBack}
+                onNext={goNext}
+              />
+
+            )}
+
+            {/* ---------------- Success ---------------- */}
+            {currentStep === "success" && (
+              <div className="text-center space-y-6">
+                <Card>
+                  <CardContent className="pt-8 pb-8">
+                    <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
+                      <CheckCircle className="w-8 h-8 text-primary" />
+                    </div>
+                    <h2 className="text-2xl font-bold text-balance mb-2">Expert Profile Submitted Successfully!</h2>
+                    <p className="text-muted-foreground mb-6">
+                      Your comprehensive expertise assessment is now with our Y-axis immigration and career experts.
+                    </p>
+                    <div className="bg-muted/50 rounded-lg p-6 text-left max-w-2xl mx-auto">
+                      <h3 className="font-semibold mb-3">The YAI Way - What happens next?</h3>
+                      <div className="space-y-3 text-sm">
+                        <div className="flex items-start">
+                          <div className="w-6 h-6 bg-primary rounded-full flex items-center justify-center text-primary-foreground text-xs font-bold mr-3 mt-0.5">1</div>
+                          <div>
+                            <p className="font-medium">Expert Analysis (24-48 hours)</p>
+                            <p className="text-muted-foreground">
+                              Our certified consultants will analyze your expertise profile, competitiveness assessment, and Y-Path recommendations using our 26 years of immigration data.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-start">
+                          <div className="w-6 h-6 bg-primary rounded-full flex items-center justify-center text-primary-foreground text-xs font-bold mr-3 mt-0.5">2</div>
+                          <div>
+                            <p className="font-medium">Personalized Consultation</p>
+                            <p className="text-muted-foreground">
+                              We'll contact you with a curated action plan based on your Avatar 1 expertise, visa status, and career goals - following our principle of ordinary people doing extraordinary work together.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-start">
+                          <div className="w-6 h-6 bg-primary rounded-full flex items-center justify-center text-primary-foreground text-xs font-bold mr-3 mt-0.5">3</div>
+                          <div>
+                            <p className="font-medium">Y-Path Activation</p>
+                            <p className="text-muted-foreground">
+                              Begin your guided journey with points/loyalty tracking, premium membership benefits, and access to our curated marketplace of vetted service providers.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-3 mt-6 justify-center">
+                      <Button asChild>
+                        <a href="https://store.y-axis.com/" target="_blank" rel="noopener noreferrer">
+                          Explore Y-axis Services <ExternalLink className="w-4 h-4 ml-2" />
+                        </a>
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          setCurrentStep("expertise")
+                          setCompleted(new Set())
+                        }}
+                        size="lg"
+                        className="hover-lift"
+                      >
+                        Start New Assessment
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+                <Card className="bg-muted/30">
+                  <CardContent className="pt-6">
+                    <h4 className="font-semibold mb-3">Need Immediate Expert Assistance?</h4>
+                    <div className="grid md:grid-cols-3 gap-4 text-sm">
+                      <div className="text-center">
+                        <div className="font-medium">Expert Hotline</div>
+                        <div className="text-muted-foreground">+91-40-4555-5555</div>
+                      </div>
+                      <div className="text-center">
+                        <div className="font-medium">Expert Support</div>
+                        <div className="text-muted-foreground">experts@y-axis.com</div>
+                      </div>
+                      <div className="text-center">
+                        <div className="font-medium">Live Expert Chat</div>
+                        <div className="text-muted-foreground">Available 24/7</div>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            )}
+          </section>
+        </div>
+      </main>
+    </div>
+  )
+}
 
 const FilePreview = ({ file }: { file: any }) => {
   const docs = [
@@ -70,7 +1108,7 @@ const FilePreview = ({ file }: { file: any }) => {
 /* ---------------------
    Config
 --------------------- */
-const PARSE_ENDPOINT = "http://13.126.164.132:8000/parse-resume"
+const PARSE_ENDPOINT = "https://resume-parser.y-axis.com/api/parse-resume"
 const RESUME_MODEL = "nova"
 
 
@@ -80,7 +1118,7 @@ const steps = [
   { id: "visa-availability", label: "Visa & Location" },
   { id: "profile", label: "Profile" },
   // { id: "profile-2", label: "Profile" },
-  // { id: "odds-meter", label: "Assessment" },
+  { id: "odds-meter", label: "Assessment" },
   { id: "y-path", label: "Y-Path" },
   { id: "success", label: "Success" },
 ] as const
@@ -306,7 +1344,7 @@ function StepperSidebar({
         {/* header + tiny progress */}
         <div className="mb-3">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-gray-900">YTP Journey</span>
+            <span className="font-semibold text-gray-900">Journey</span>
             <span className="text-muted-foreground">
               {currentIdx + 1}/{steps.length}
             </span>
@@ -345,7 +1383,7 @@ function StepperSidebar({
                         ? "border-primary bg-primary text-white"
                         : isCurrent
                           ? "border-primary text-primary bg-white"
-                          : "border-gray-300 text-gray-500 bg-white"                          
+                          : "border-gray-300 text-gray-500 bg-white"
                     )}
                   >
                     {isDone ? <CheckCircle className="h-3.5 w-3.5" /> : idx + 1}
@@ -369,883 +1407,4 @@ function StepperSidebar({
 /* ---------------------
    Main
 --------------------- */
-export default function YTPHomePage() {
-  const [currentStep, setCurrentStep] = useState<StepId>("upload")
-  const [completed, setCompleted] = useState<Set<StepId>>(new Set())
-  const [skills, setSkills] = useState([])
-  const [title, setTitle] = useState("")
 
-
-  const [expertiseData, setExpertiseData] = useState<any>({
-    avatar1: { role: "", experience: "", skills: [] },
-    avatar2: { role: "", experience: "", skills: [] },
-    avatar3: { role: "", experience: "", skills: [] },
-  })
-  const [visaData, setVisaData] = useState<any>({ status: "", location: "", availability: "", relocate: "" })
-  const [profileData, setProfileData] = useState<any>(null)
-
-  /* Upload & parsing states */
-  const [uploadedFile, setUploadedFile] = useState<File | null>(null)
-  const [isDragOver, setIsDragOver] = useState(false)
-  const [uploadError, setUploadError] = useState<string | null>(null)
-
-  type Phase = "idle" | "uploading" | "parsing" | "done" | "error"
-  const [phase, setPhase] = useState<Phase>("idle")
-
-  const [uploadPct, setUploadPct] = useState(0)   // real upload
-  const [parsePct, setParsePct] = useState(0)     // synthetic while waiting
-  const parsingIntervalRef = useRef<NodeJS.Timeout | null>(null)
-  const [displayPct, setDisplayPct] = useState(0) // weighted % we show
-  const [parsedResume, setParsedResume] = useState<any>(null)
-
-  // NEW: single ref that controls the hidden input (prevents double file picker)
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
-
-  const currentIdx = steps.findIndex((s) => s.id === currentStep)
-  const canGoBack = currentIdx > 0 && currentStep !== "success"
-
-  const markCompleteAndNext = (id: StepId) => {
-    setCompleted((prev) => new Set(prev).add(id))
-    const idx = steps.findIndex((s) => s.id === id)
-    const next = steps[Math.min(idx + 1, steps.length - 1)].id
-    setCurrentStep(next)
-  }
-
-  const goBack = () => setCurrentStep(steps[Math.max(currentIdx - 1, 0)].id)
-  const goNext = () => setCurrentStep(steps[Math.min(currentIdx + 1, steps.length - 1)].id)
-
-  /* File validations */
-  const ALLOWED_MIME = useMemo(
-    () =>
-      new Set([
-        "application/pdf",
-        "application/msword",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      ]),
-    [],
-  )
-  const ALLOWED_EXT = useMemo(() => new Set([".pdf", ".doc", ".docx"]), [])
-
-  const isAllowedResume = (file: File) => {
-    if (ALLOWED_MIME.has(file.type)) return true
-    const name = file.name.toLowerCase()
-    return Array.from(ALLOWED_EXT).some((ext) => name.endsWith(ext))
-  }
-
-  /* Weighted progress (70% upload + 30% parsing) */
-  useEffect(() => {
-    const weighted = Math.min(100, Math.floor(uploadPct * 0.7 + parsePct * 0.3))
-    setDisplayPct((prev) => (weighted < prev ? prev : weighted))
-  }, [uploadPct, parsePct])
-
-  const stopParsingTick = () => {
-    if (parsingIntervalRef.current) {
-      clearInterval(parsingIntervalRef.current)
-      parsingIntervalRef.current = null
-    }
-  }
-
-  const startParsingTick = () => {
-    stopParsingTick()
-    setPhase("parsing")
-    setParsePct((p) => (p < 1 ? 1 : p))
-    parsingIntervalRef.current = setInterval(() => {
-      setParsePct((p) => (p >= 99 ? 99 : p + 1))
-    }, 180)
-  }
-
-  /* Upload Handlers */
-  const uploadResume = (file: File) => {
-    setPhase("uploading")
-    setUploadError(null)
-    setParsedResume(null)
-    setUploadPct(0)
-    setParsePct(0)
-    setDisplayPct(0)
-
-    const form = new FormData()
-    form.append("file", file)
-    form.append("models", RESUME_MODEL)
-
-    const xhr = new XMLHttpRequest()
-    xhr.open("POST", PARSE_ENDPOINT, true)
-
-    xhr.onload = function () {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        const json = JSON.parse(xhr.responseText);
-        console.log(typeof (json), typeof (skills));
-        setSkills(json?.results?.nova?.Skills)
-        setTitle(json?.results?.nova?.["Work Experiences"]?.[0]?.["Job Title"])
-        // console.log("✅ Response:", json.results.nova.Skills, json?.results?.nova?.["Work Experiences"]?.[0]?.["Job Title"]);
-        // console.log(title, skills);
-      } else {
-        console.error("❌ Request failed:", xhr.status, xhr.statusText);
-      }
-    };
-
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) {
-        const pct = Math.max(0, Math.min(100, Math.round((e.loaded / e.total) * 100)))
-        setUploadPct(pct)
-        if (pct >= 100 && phase !== "parsing") {
-          startParsingTick()
-        }
-      } else {
-        setUploadPct((p) => (p < 60 ? p + 1 : p))
-      }
-    }
-
-    xhr.onreadystatechange = () => {
-      if (xhr.readyState !== 4) return
-      stopParsingTick()
-
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          const data = JSON.parse(xhr.responseText || "{}")
-          setParsedResume(data)
-          setPhase("done")
-          setUploadPct((p) => (p < 100 ? 100 : p))
-          setParsePct(100)
-          setDisplayPct(100)
-          markCompleteAndNext("upload")
-        } catch {
-          setPhase("error")
-          setUploadError("Upload succeeded but response could not be parsed.")
-        }
-      } else {
-        setPhase("error")
-        setUploadError(`Upload failed (${xhr.status} ${xhr.statusText || ""}).`)
-      }
-    }
-
-    xhr.onerror = () => {
-      stopParsingTick()
-      setPhase("error")
-      setUploadError("Network error while uploading. Please try again.")
-    }
-
-    xhr.send(form)
-
-    setTimeout(() => {
-      if (phase === "uploading" && uploadPct < 100) {
-      } else if (phase !== "parsing" && phase !== "done" && phase !== "error") {
-        startParsingTick()
-      }
-    }, 1000)
-  }
-
-  const handleFileUpload = (file: File) => {
-    setUploadedFile(file)
-    if (!isAllowedResume(file)) {
-      setUploadError("Only PDF or DOC/DOCX are allowed.")
-      return
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setUploadError("File too large. Max 10MB.")
-      return
-    }
-    uploadResume(file)
-  }
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault()
-    setIsDragOver(false)
-    const files = e.dataTransfer.files
-    if (files.length > 0) handleFileUpload(files[0])
-  }
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
-    if (files && files.length > 0) handleFileUpload(files[0])
-    // reset the value so selecting the same file twice still triggers onChange
-    if (fileInputRef.current) fileInputRef.current.value = ""
-  }
-
-  /* Stage Complete Callbacks */
-  const handleExpertiseComplete = (data: any) => {
-    setExpertiseData(data)
-    markCompleteAndNext("expertise")
-  }
-  const handleVisaComplete = (data: any) => {
-    setVisaData(data)
-    markCompleteAndNext("visa-availability")
-  }
-  const handleProfileSection1Complete = (data: any) => {
-    setProfileData((prev: any) => ({ ...prev, section1: data }))
-    markCompleteAndNext("profile")
-  }
-  // const handleProfileSection2Complete = (data: any) => {
-  //   setProfileData((prev: any) => ({ ...prev, section2: data }))
-  //   markCompleteAndNext("profile-2")
-  // }
-  // const handleOddsMeterContinue = () => markCompleteAndNext("odds-meter")
-  const handleYPathContinue = () => markCompleteAndNext("y-path")
-
-  // Example data mapping from your state
-  const profile: ProfileSummary = {
-    avatarLabel: "Avatar 1",
-    title: "Senior Software Developer",
-    experience: "6-10 years",
-    visaStatus: "Work Visa",
-    availability: "2 weeks notice",
-  };
-
-  const competitiveness: Competitiveness = {
-    oddsMeter: "35% vs Locals",
-    giScore: "42/100",
-    profileStrength: "Needs Enhancement",
-    recommendedPath: "JSS Premium",
-  };
-
-  const yPath: YPathBuckets = {
-    immediate: [
-      "Professional resume rewrite (+25 points)",
-      "LinkedIn optimization",
-      "Job search strategy (JSS)",
-      "Interview preparation",
-    ],
-    medium: [
-      "Skills certification programs",
-      "Professional networking",
-      "Visa pathway consultation",
-      "Industry mentorship",
-    ],
-    long: [
-      "PR/citizenship pathway",
-      "Leadership development",
-      "Advanced certifications",
-      "Career advancement",
-    ],
-  };
-
-  const suggestedServices: ProductSuggestion[] = [
-    {
-      id: "jss-premium",
-      name: "JSS Premium",
-      bullets: [
-        "Resume rewrite, LinkedIn optimization",
-        "Job search strategy & coaching",
-        "Interview preparation",
-        "90-day job placement support",
-      ],
-      href: "https://store.y-axis.com/",
-      ctaText: "Start JSS Premium",
-      highlight: true,
-    },
-    {
-      id: "skills-cert",
-      name: "Skills Certification",
-      bullets: ["Pick role-aligned certs", "Exam prep roadmap", "Career signaling"],
-      href: "https://store.y-axis.com/",
-      ctaText: "Explore",
-      variant: "outline",
-    },
-    {
-      id: "visa-consult",
-      name: "Visa Consultation",
-      bullets: ["Best-fit pathway", "Country-wise options", "Timeline & eligibility"],
-      href: "https://store.y-axis.com/",
-      ctaText: "Book consult",
-      variant: "outline",
-    },
-  ];
-  return (
-    <div className="min-h-screen bg-white">
-         {/* Floating WhatsApp Icon */}
-      <a
-        href={`https://api.whatsapp.com/send/?phone=918802219999&text=Hi! can you help with YTP&type=phone_number&app_absent=0`}
-        style={{
-          position: 'fixed',
-          bottom: '20px',
-          right: '20px',
-          zIndex: 1000,
-          width: '40px',
-          height: '40px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        <img
-          src="https://uat.y-axis.com/assets/cms/2024-11/Whatsapp-icon.webp"
-          alt="Chat on WhatsApp"
-          style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
-        />
-      </a>
-      {/* Header */}
-      <header className="border-b bg-white shadow-sm sticky top-0 z-50">
-        <div className="container mx-auto p-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-4">
-              <Image src="/y-axis-logo.png" alt="Y-axis Logo" width={100} height={25} />
-              <div className="border-l border-gray-200 pl-4">
-                <h1 className="text-xl font-bold text-gray-900">Talent Pool</h1>
-              </div>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      <main className="container mx-auto px-3 py-8 max-w-7xl">
-        <div className="grid grid-cols-1 lg:[grid-template-columns:20%_80%] ">
-          <StepperSidebar current={currentStep} completed={completed} onJump={(id) => setCurrentStep(id)} />
-          <section>
-            <div className="lg:hidden">
-              <Stepper current={currentStep} completed={completed} onJump={(id) => setCurrentStep(id)} />
-            </div>
-
-            {/* ---------------- Upload ---------------- */}
-            {currentStep === "upload" && (
-              <Card className="mb-10 hover-lift animate-slide-up shadow-lg border-0 ">
-                <FloatingCards pauseOnHover={true}/>
-                <CardHeader className="text-center ">
-                  <CardTitle className="text-balance mb-2 text-gray-900">Upload Your Resume</CardTitle>
-                  <CardDescription className="text-sm text-gray-600 max-w-2xl mx-auto">
-                    Start by uploading your resume. We'll use it to tailor the next steps of your profile.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="pb-3">
-
-                  {/* Hidden input controlled by ref (single source of truth) */}
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                    onChange={handleFileSelect}
-                    className="sr-only"
-                  />
-
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    aria-label="Upload your resume by dropping a file here or clicking to browse"
-                    className={cn(
-                      "mx-auto w-full max-w-2xl border-2 border-dashed rounded-lg p-6 text-center transition-all duration-300 cursor-pointer",
-                      isDragOver ? "border-primary bg-primary/5" : "border-gray-300 bg-gray-50/50",
-                      "hover:border-primary hover:bg-primary/5",
-                    )}
-                    onDrop={handleDrop}
-                    onDragOver={(e) => {
-                      e.preventDefault()
-                      setIsDragOver(true)
-                    }}
-                    onDragLeave={() => setIsDragOver(false)}
-                    // Use the ref (no document.getElementById) to open picker
-                    onClick={() => fileInputRef.current?.click()}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault()
-                        fileInputRef.current?.click()
-                      }
-                    }}
-                  >
-                    {phase === "idle" || phase === "error" ? (
-                      <>
-                        <Upload className="w-8 h-8 mx-auto mb-4 text-gray-400" />
-                        <h3 className="text-lg font-semibold mb-1 text-gray-900">Drop your resume here</h3>
-                        <p className="text-gray-600 mb-4 text-sm">or click to browse files</p>
-
-                        {/* Button triggers input via ref and prevents bubbling to dropzone */}
-                        <Button
-                          size="sm"
-                          className="hover-lift"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            fileInputRef.current?.click();
-                          }}
-                        >
-                          Choose File
-                        </Button>
-
-                        <p className="text-xs text-gray-500 mt-3">PDF & DOC/DOCX only, max 10MB</p>
-                        {uploadedFile && phase === "idle" && (
-                          <p className="mt-3 text-xs text-gray-700">
-                            Selected: <span className="font-medium">{uploadedFile.name}</span>
-                          </p>
-                        )}
-                        {uploadError && <p className="mt-3 text-sm text-red-600">{uploadError}</p>}
-                      </>
-                    ) : (
-                      <UploadProgressCarousel
-                        progress={displayPct}
-                        phaseLabel={
-                          phase === "uploading"
-                            ? "Uploading your resume…"
-                            : phase === "parsing"
-                              ? "Parsing your resume…"
-                              : "Finalizing…"
-                        }
-                      />
-                    )}
-                  </div>
-
-                  {/* reasons / carousels */}
-                  <div className="mt-8 space-y-3">
-                    <MiniInfoCarousel
-                      icon="spark"
-                      speed={30}
-                      items={[
-                        "Instant skill extraction",
-                        "ATS-readiness check",
-                        "Bullet impact analysis",
-                        "Action verbs suggestions",
-                        "Gap detection & fixes",
-                        "Role alignment insights",
-                        "Formatting feedback",
-                      ]}
-                    />
-                    <MiniInfoCarousel
-                      icon="search"
-                      speed={28}
-                      items={[
-                        "Match to real job posts",
-                        "Market demand mapping",
-                        "Keyword coverage score",
-                        "Title normalization",
-                        "Experience calibration",
-                        "Certs & licenses highlight",
-                        "Domain-specific tips",
-                      ]}
-                    />
-                  </div>
-
-                </CardContent>
-              </Card>
-            )}
-
-            {/* ---------------- Expertise ---------------- */}
-            {currentStep === "expertise" && (
-              <Card className="mb-12 hover-lift animate-slide-up shadow-lg border-0">
-                <div className="space-y-6">
-                  <Card className="border-0 shadow-none">
-                    <CardHeader className="text-center">
-                      <CardTitle className="text-2xl text-balance">Your ATS Score</CardTitle>
-                      <CardDescription>
-                        Based on analysis of your resume: {uploadedFile?.name}
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent className="text-center">
-                      <div className="relative w-32 h-32 mx-auto mb-6">
-                        <svg className="w-32 h-32 transform -rotate-90" viewBox="0 0 120 120">
-                          <circle
-                            cx="60"
-                            cy="60"
-                            r="50"
-                            stroke="currentColor"
-                            strokeWidth="8"
-                            fill="none"
-                            className="text-muted"
-                          />
-                          <circle
-                            cx="60"
-                            cy="60"
-                            r="50"
-                            stroke="currentColor"
-                            strokeWidth="8"
-                            fill="none"
-                            strokeDasharray={`${42 * 3.14159} ${314.159}`}
-                            className="text-destructive"
-                          />
-                        </svg>
-                        <div className="absolute inset-0 flex items-center justify-center">
-                          <div className="text-center">
-                            <div className="text-3xl font-bold text-destructive">42</div>
-                            <div className="text-sm text-muted-foreground">out of 100</div>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-4 mb-6 w-full max-w-3xl mx-auto">
-                        <h3 className="font-semibold text-destructive mb-2">Score Analysis</h3>
-                        <ul className="text-sm text-left space-y-1">
-                          <li>• Missing key industry keywords</li>
-                          <li>• Formatting issues detected</li>
-                          <li>• Skills section needs improvement</li>
-                          <li>• Work experience lacks quantifiable achievements</li>
-                        </ul>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </div>
-
-                <CardHeader className="text-center pb-8 pt-5">
-                  <CardTitle className="text-3xl text-balance mb-4 text-gray-900">Profile Yourself as an Expert</CardTitle>
-                  <CardDescription className="text-lg text-gray-600 max-w-2xl mx-auto">
-                    Define your primary expertise and supporting skills. Employers search for experts first - make sure you
-                    lead with your strongest professional identity.
-                  </CardDescription>
-                </CardHeader>
-
-                <CardContent className="pb-12">
-                  <div className="space-y-8 max-w-3xl mx-auto">
-                    {/*Primary Skills*/}
-                    <div className="border-2 border-primary/20 rounded-xl p-6">
-                      <div className="flex items-center mb-4">
-                        <Star className="w-5 h-5 text-primary mr-2" />
-                        <h3 className="text-xl font-semibold text-gray-900">Your Expertise</h3>
-                      </div>
-                      <div className="grid gap-4">
-                        <div>
-                          <TitleSelector
-                            value={title ? { id: "prefilled", name: title } : null}
-                            onChange={(sel) => setTitle(sel?.name ?? "")}
-                            title={title}
-                          />
-                        </div>
-                      </div>
-                      <div className="space-y-4 mt-5">
-                        <div className="w-full max-w-2xl">
-                          <label htmlFor="industry" className="block mb-1 text-sm font-medium text-gray-700">
-                            Your Preferred Industry
-                          </label>
-                          <input
-                            id="industry"
-                            type="text"
-                            placeholder="Enter your preferred industry"
-                            className="block w-full rounded-lg border border-gray-300 p-2.5 focus:outline-none focus:ring-2 focus:ring-red-200"
-                          />
-                        </div>
-                        <div className="w-full max-w-2xl">
-                          <label htmlFor="title" className="block mb-1 text-sm font-medium text-gray-700">
-                            Your Preferred Title
-                          </label>
-                          <input
-                            id="title"
-                            type="text"
-                            placeholder="Enter your preferred title"
-                            className="block w-full rounded-lg border border-gray-300 p-2.5 focus:outline-none focus:ring-2 focus:ring-red-200"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="mt-4">
-                        <div className="mt-2">
-                          <SkillSelector
-                            placeholder="Search and add primary skills"
-                            className=""
-                            seedItems={skills.map((name, i) => ({ id: String(i), name }))}
-                            onChangeBoth={(primary, secondary) => {
-                              setExpertiseData((prev: any) => ({
-                                ...prev,
-                                avatar1: {
-                                  ...prev.avatar1,
-                                  skills: primary.map((s) => ({ name: s.name, years: s.years ?? 0, proficiency: s.proficiency || "Novice" })),
-                                  secondarySkills: secondary.map((s) => ({ name: s.name, years: s.years ?? 0, proficiency: s.proficiency || "Novice" })),
-                                },
-                              }))
-                            }}
-                            onCertChange={(cert) => {
-                              setExpertiseData((prev: any) => ({
-                                ...prev,
-                                avatar1: {
-                                  ...prev.avatar1,
-                                  certification: cert,
-                                },
-                              }))
-                            }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                    <Card className="border-primary">
-                      <CardHeader>
-                        <CardTitle className="flex items-center text-primary">
-                          <TrendingUp className="w-5 h-5 mr-2" />
-                          Improve Your ATS Score
-                        </CardTitle>
-                        <CardDescription>
-                          Our professional resume writing service can help you achieve a score of 85+ and get noticed by
-                          employers
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent>
-                        <div className="grid md:grid-cols-2 gap-4 mb-6">
-                          <div className="space-y-2">
-                            <h4 className="font-semibold">What you'll get:</h4>
-                            <ul className="text-sm space-y-1">
-                              <li>✓ ATS-optimized formatting</li>
-                              <li>✓ Industry-specific keywords</li>
-                              <li>✓ Professional content review</li>
-                              <li>✓ Unlimited revisions</li>
-                            </ul>
-                          </div>
-                          <div className="space-y-2">
-                            <h4 className="font-semibold">Results you can expect:</h4>
-                            <ul className="text-sm space-y-1">
-                              <li>📈 85+ ATS score guaranteed</li>
-                              <li>📧 3x more interview calls</li>
-                              <li>⚡ 48-hour turnaround</li>
-                              <li>💼 Industry expert writers</li>
-                            </ul>
-                          </div>
-                        </div>
-                        <div className="flex flex-col sm:flex-row gap-3">
-                          <Button asChild className="flex-1">
-                            <a href="https://store.y-axis.com/" target="_blank" rel="noopener noreferrer">
-                              Get Professional Resume Writing
-                              <ExternalLink className="w-4 h-4 ml-2" />
-                            </a>
-                          </Button>
-                          <Button variant="outline" onClick={() => setCurrentStep("profile")}>
-                            Continue to Profile Building
-                          </Button>
-                        </div>
-                      </CardContent>
-                    </Card>
-                    <div className="text-center">
-                      <Button size="lg" onClick={() => handleExpertiseComplete(expertiseData)} className="hover-lift">
-                        Continue to Visa & Availability
-                      </Button>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-
-            {/* ---------------- Visa & Location ---------------- */}
-            {currentStep === "visa-availability" && (
-              <VisaAvailabilitySection
-                value={visaData}
-                onChange={(next) => setVisaData(next)}
-                onBack={goBack}
-                onContinue={(data) => handleVisaComplete(data)}
-              />
-            )}
-
-            {/* ---------------- Profile 1 ---------------- */}
-            {currentStep === "profile" && (
-              <div className="animate-slide-up">
-                <div className="text-center mb-5">
-                  <h2 className="text-xl font-bold text-balance mb-4 text-gray-900">Build Your Professional Profile</h2>
-                  <p className="text-sm text-gray-600 max-w-3xl mx-auto">
-                    Section 1: Personal Information, Education, Work Experience & Projects
-                  </p>
-                </div>
-                <div className="grid md:grid-cols-2 gap-4 ">
-                  <div className="md:cols-7/12 ">
-                    <ProfileSection1 onComplete={handleProfileSection1Complete} apiData={parsedResume?.results?.nova || []} />
-                  </div>
-                  <div className="md:cols-4/12 shadow-md">
-                    <FilePreview file={uploadedFile} />
-                  </div>
-                </div>
-                <div className="mt-6 flex items-center justify-between">
-                  <Button variant="outline" className="bg-transparent" onClick={goBack}>
-                    <ChevronLeft className="w-4 h-4 mr-2" /> Back
-                  </Button>
-                  <Button variant="ghost" onClick={goNext}>
-                    Skip 
-                  </Button>
-                  <Button size="lg" onClick={() => handleProfileSection1Complete(profileData)} className="hover-lift">
-                    Continue to Aseessment <ChevronRight className="w-4 h-4 ml-2" />
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {/* ---------------- Odds Meter ---------------- */}
-            {/* {currentStep === "odds-meter" && (
-              <div className="space-y-8 animate-slide-up">
-                <Card className="shadow-lg border-0 hover-lift">
-                  <CardHeader className="text-center pb-8 pt-12">
-                    <CardTitle className="text-3xl text-balance mb-4 text-gray-900">
-                      Your Competitiveness Assessment
-                    </CardTitle>
-                    <CardDescription className="text-lg text-gray-600">
-                      Based on your expertise, visa status, and profile analysis
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="text-center pb-12">
-                    <div className="grid md:grid-cols-2 gap-8 mb-8">
-                     
-                      <div>
-                        <h3 className="text-xl font-semibold mb-4">Odds Meter</h3>
-                        <div className="relative w-32 h-32 mx-auto mb-4">
-                          <svg className="w-32 h-32 transform -rotate-90" viewBox="0 0 120 120" aria-label="Odds vs locals 35 percent">
-                            <circle cx="60" cy="60" r="45" stroke="currentColor" strokeWidth="8" fill="none" className="text-gray-200" />
-                            <circle cx="60" cy="60" r="45" stroke="rgb(228, 65, 38)" strokeWidth="8" fill="none" strokeDasharray={`${35 * 2.83} 283`} className="transition-all duration-1000" />
-                          </svg>
-                          <div className="absolute inset-0 flex items-center justify-center">
-                            <div className="text-center">
-                              <div className="text-3xl font-bold" style={{ color: "rgb(228, 65, 38)" }}>35%</div>
-                              <div className="text-xs text-gray-500">vs Locals</div>
-                            </div>
-                          </div>
-                        </div>
-                        <p className="text-sm text-gray-600">Competitiveness against local candidates</p>
-                      </div>
-
-                     
-                      <div>
-                        <h3 className="text-xl font-semibold mb-4">Global Indian Score</h3>
-                        <div className="relative w-32 h-32 mx-auto mb-4">
-                          <svg className="w-32 h-32 transform -rotate-90" viewBox="0 0 120 120" aria-label="Global Indian score 42">
-                            <circle cx="60" cy="60" r="45" stroke="currentColor" strokeWidth="8" fill="none" className="text-gray-200" />
-                            <circle cx="60" cy="60" r="45" stroke="rgb(228, 65, 38)" strokeWidth="8" fill="none" strokeDasharray={`${42 * 2.83} 283`} className="transition-all duration-1000" />
-                          </svg>
-                          <div className="absolute inset-0 flex items-center justify-center">
-                            <div className="text-center">
-                              <div className="text-3xl font-bold" style={{ color: "rgb(228, 65, 38)" }}>42</div>
-                              <div className="text-xs text-gray-500">out of 100</div>
-                            </div>
-                          </div>
-                        </div>
-                        <p className="text-sm text-gray-600">Immigration readiness score</p>
-                      </div>
-                    </div>
-
-                    <div className="bg-red-50 border border-red-200 rounded-xl p-6 mb-8 max-w-2xl mx-auto text-left">
-                      <h4 className="font-semibold mb-4" style={{ color: "rgb(228, 65, 38)" }}>Reality Check</h4>
-                      <div className="space-y-3 text-sm">
-                        <div className="flex items-start">
-                          <span className="text-red-500 mr-2 mt-1">•</span>
-                          <div><strong>Visa Status:</strong> Without PR/citizenship, you're competing in a smaller pool with visa sponsorship requirements</div>
-                        </div>
-                        <div className="flex items-start">
-                          <span className="text-red-500 mr-2 mt-1">•</span>
-                          <div><strong>Location Flexibility:</strong> Limited mobility reduces available opportunities by 60%</div>
-                        </div>
-                        <div className="flex items-start">
-                          <span className="text-red-500 mr-2 mt-1">•</span>
-                          <div><strong>Skills Gap:</strong> Your expertise needs positioning to match local market demands</div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between max-w-2xl mx-auto">
-                      <Button variant="outline" className="bg-transparent" onClick={goBack}>
-                        <ChevronLeft className="w-4 h-4 mr-2" /> Back
-                      </Button>
-                      <Button size="lg" onClick={handleOddsMeterContinue} className="hover-lift">
-                        See Your Improvement Path <ChevronRight className="w-4 h-4 ml-2" />
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
-            )} */}
-
-            {(currentStep === "y-path") && (
-              <YPathReview
-                profile={{
-                  avatarLabel: "Avatar 1",
-                  title: "Senior Software Developer",
-                  experience: "6-10 years",
-                  visaStatus: "Work Visa",
-                  availability: "2 weeks notice",
-                }}
-                competitiveness={{
-                  oddsMeter: "35% vs Locals",
-                  giScore: "42/100",
-                  profileStrength: "Needs Enhancement",
-                  recommendedPath: "Career Services",
-                }}
-                yPath={{
-                  immediate: ["Resume rewrite (+25 points)", "LinkedIn optimization", "Job search strategy", "Interview prep"],
-                  medium: ["Skills certification", "Professional networking", "Visa pathway consultation", "Industry mentorship"],
-                  long: ["PR/citizenship pathway", "Leadership development", "Advanced certifications", "Career advancement"],
-                }}
-                suggestedServices={[
-                  { id: "resume", name: "Professional Resume Rewrite", bullets: ["ATS-optimized", "Role-targeted", "Expert editor"], ctaText: "Select" },
-                  { id: "linkedin", name: "LinkedIn Optimization", bullets: ["Headline & About", "SEO keywords", "Recruiter-ready"], ctaText: "Select", variant: "outline" },
-                  { id: "interview", name: "Interview Preparation", bullets: ["Mock interviews", "STAR method", "Feedback report"], ctaText: "Select" },
-                ]}
-                onSelectService={(id) => console.log("Selected service:", id)}
-                onBack={goBack}
-                onNext={goNext}
-              />
-
-            )}
-
-            {/* ---------------- Success ---------------- */}
-            {currentStep === "success" && (
-              <div className="text-center space-y-6">
-                <Card>
-                  <CardContent className="pt-8 pb-8">
-                    <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
-                      <CheckCircle className="w-8 h-8 text-primary" />
-                    </div>
-                    <h2 className="text-2xl font-bold text-balance mb-2">Expert Profile Submitted Successfully!</h2>
-                    <p className="text-muted-foreground mb-6">
-                      Your comprehensive expertise assessment is now with our Y-axis immigration and career experts.
-                    </p>
-                    <div className="bg-muted/50 rounded-lg p-6 text-left max-w-2xl mx-auto">
-                      <h3 className="font-semibold mb-3">The YAI Way - What happens next?</h3>
-                      <div className="space-y-3 text-sm">
-                        <div className="flex items-start">
-                          <div className="w-6 h-6 bg-primary rounded-full flex items-center justify-center text-primary-foreground text-xs font-bold mr-3 mt-0.5">1</div>
-                          <div>
-                            <p className="font-medium">Expert Analysis (24-48 hours)</p>
-                            <p className="text-muted-foreground">
-                              Our certified consultants will analyze your expertise profile, competitiveness assessment, and Y-Path recommendations using our 26 years of immigration data.
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-start">
-                          <div className="w-6 h-6 bg-primary rounded-full flex items-center justify-center text-primary-foreground text-xs font-bold mr-3 mt-0.5">2</div>
-                          <div>
-                            <p className="font-medium">Personalized Consultation</p>
-                            <p className="text-muted-foreground">
-                              We'll contact you with a curated action plan based on your Avatar 1 expertise, visa status, and career goals - following our principle of ordinary people doing extraordinary work together.
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-start">
-                          <div className="w-6 h-6 bg-primary rounded-full flex items-center justify-center text-primary-foreground text-xs font-bold mr-3 mt-0.5">3</div>
-                          <div>
-                            <p className="font-medium">Y-Path Activation</p>
-                            <p className="text-muted-foreground">
-                              Begin your guided journey with points/loyalty tracking, premium membership benefits, and access to our curated marketplace of vetted service providers.
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex flex-col sm:flex-row gap-3 mt-6 justify-center">
-                      <Button asChild>
-                        <a href="https://store.y-axis.com/" target="_blank" rel="noopener noreferrer">
-                          Explore Y-axis Services <ExternalLink className="w-4 h-4 ml-2" />
-                        </a>
-                      </Button>
-                      <Button
-                        variant="outline"
-                        onClick={() => {
-                          setCurrentStep("expertise")
-                          setCompleted(new Set())
-                        }}
-                        size="lg"
-                        className="hover-lift"
-                      >
-                        Start New Assessment
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-                <Card className="bg-muted/30">
-                  <CardContent className="pt-6">
-                    <h4 className="font-semibold mb-3">Need Immediate Expert Assistance?</h4>
-                    <div className="grid md:grid-cols-3 gap-4 text-sm">
-                      <div className="text-center">
-                        <div className="font-medium">Expert Hotline</div>
-                        <div className="text-muted-foreground">+91-40-4555-5555</div>
-                      </div>
-                      <div className="text-center">
-                        <div className="font-medium">Expert Support</div>
-                        <div className="text-muted-foreground">experts@y-axis.com</div>
-                      </div>
-                      <div className="text-center">
-                        <div className="font-medium">Live Expert Chat</div>
-                        <div className="text-muted-foreground">Available 24/7</div>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
-            )}
-          </section>
-        </div>
-      </main>
-    </div>
-  )
-}

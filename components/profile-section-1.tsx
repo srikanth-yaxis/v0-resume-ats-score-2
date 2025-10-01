@@ -15,7 +15,7 @@ interface ApiProfileData {
   "Last Name"?: string
   "Email or E-mail"?: string
   "Mobile Phone"?: string
-  "LinkedIn Profile"? : string
+  "LinkedIn Profile"?: string
   Address?: string
   Skills?: string[]
   "Work Experiences"?: Array<{
@@ -77,7 +77,6 @@ interface ProfileData {
     mediumOfEducation: string
     division: string
     percentage: string
-    grade: string
     additionalInfo: string
   }>
 
@@ -166,7 +165,6 @@ export default function ProfileSection1({ onComplete, initialData, apiData }: Pr
           mediumOfEducation: "English",
           division: "",
           percentage: "",
-          grade: "",
           additionalInfo: "",
         })) || [],
       certifications:
@@ -204,7 +202,7 @@ export default function ProfileSection1({ onComplete, initialData, apiData }: Pr
     skills: apiData ? transformApiData(apiData).skills || [] : [],
     address: apiData ? transformApiData(apiData).address || "" : "",
     education: apiData ? transformApiData(apiData).education || [] : initialData?.education || [],
-    workExperience: apiData ? transformApiData(apiData).workExperience || []: initialData?.workExperience || [],
+    workExperience: apiData ? transformApiData(apiData).workExperience || [] : initialData?.workExperience || [],
     projects: initialData?.projects || [],
     certifications: apiData ? transformApiData(apiData).certifications || [] : [],
   })
@@ -245,7 +243,6 @@ export default function ProfileSection1({ onComplete, initialData, apiData }: Pr
           mediumOfEducation: "",
           division: "",
           percentage: "",
-          grade: "",
           additionalInfo: "",
         },
       ],
@@ -544,12 +541,26 @@ export default function ProfileSection1({ onComplete, initialData, apiData }: Pr
 
           {profileData.address && (
             <div className="space-y-2">
-              <Label htmlFor="address">Address</Label>
+              <Label htmlFor="address">Country</Label>
               <Input
                 id="address"
                 value={profileData.address}
                 onChange={(e) => setProfileData((prev) => ({ ...prev, address: e.target.value }))}
-                placeholder="Enter your address"
+                placeholder="Enter your country"
+              />
+              <Label htmlFor="address">State</Label>
+              <Input
+                id="address"
+                value={profileData.address}
+                onChange={(e) => setProfileData((prev) => ({ ...prev, address: e.target.value }))}
+                placeholder="Enter your state"
+              />
+              <Label htmlFor="address">City</Label>
+              <Input
+                id="address"
+                value={profileData.address}
+                onChange={(e) => setProfileData((prev) => ({ ...prev, address: e.target.value }))}
+                placeholder="Enter your city"
               />
             </div>
           )}
@@ -690,7 +701,7 @@ export default function ProfileSection1({ onComplete, initialData, apiData }: Pr
 
               <div className="grid md:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label>Percentage/Grade</Label>
+                  <Label>Percentage</Label>
                   <Input
                     value={edu.percentage}
                     onChange={(e) => {
@@ -702,7 +713,7 @@ export default function ProfileSection1({ onComplete, initialData, apiData }: Pr
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label>Country *</Label>
+                  <Label>Location *</Label>
                   <Select
                     value={edu.country}
                     onValueChange={(value) => {
@@ -721,6 +732,40 @@ export default function ProfileSection1({ onComplete, initialData, apiData }: Pr
                       <SelectItem value="canada">Canada</SelectItem>
                       <SelectItem value="australia">Australia</SelectItem>
                     </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Date of Attendance</Label>
+                  <Input
+                  type="date"
+                    value={edu.percentage}
+                    onChange={(e) => {
+                      const newEducation = [...profileData.education]
+                      newEducation[index].percentage = e.target.value
+                      setProfileData((prev) => ({ ...prev, education: newEducation }))
+                    }}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Mode of study *</Label>
+                  <Select
+                    value={edu.country}
+                    onValueChange={(value) => {
+                      const newEducation = [...profileData.education]
+                      newEducation[index].country = value
+                      setProfileData((prev) => ({ ...prev, education: newEducation }))
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Please select" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="india">On-site Learning</SelectItem>
+                      <SelectItem value="usa">Full time</SelectItem>
+                      <SelectItem value="usa">Part time</SelectItem>
+                      <SelectItem value="usa">One Sitting</SelectItem>
+                      <SelectItem value="usa">Distance Learning</SelectItem>
+                    </SelectContent>  
                   </Select>
                 </div>
               </div>
@@ -798,7 +843,7 @@ export default function ProfileSection1({ onComplete, initialData, apiData }: Pr
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label>Country *</Label>
+                  <Label>Location *</Label>
                   <Select
                     value={work.country}
                     onValueChange={(value) => {
@@ -819,8 +864,53 @@ export default function ProfileSection1({ onComplete, initialData, apiData }: Pr
                     </SelectContent>
                   </Select>
                 </div>
+                
+                <div className="space-y-2">
+                  <Label>Start Date</Label>
+                  <Input
+                    type="Date"
+                    // value={workexp.associatedWith}
+                    onChange={(e) => {
+                      const newProjects = [...profileData.projects]
+                      newProjects[index].associatedWith = e.target.value
+                      setProfileData((prev) => ({ ...prev, projects: newProjects }))
+                    }}
+                    placeholder="Ex: Google"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>End Date</Label>
+                  <Input
+                    type="Date"
+                    // value={project.associatedWith}
+                    onChange={(e) => {
+                      const newProjects = [...profileData.projects]
+                      newProjects[index].associatedWith = e.target.value
+                      setProfileData((prev) => ({ ...prev, projects: newProjects }))
+                    }}
+                    placeholder="Ex: Google"
+                  />
+                </div>
               </div>
-
+              <div className="space-y-2">
+                  <Label>Employment Type *</Label>
+                  <Select
+                    value={work.country}
+                    onValueChange={(value) => {
+                      const newWork = [...profileData.workExperience]
+                      newWork[index].country = value
+                      setProfileData((prev) => ({ ...prev, workExperience: newWork }))
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select Type" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="india">Part time</SelectItem>                      
+                      <SelectItem value="india">Full time</SelectItem>                      
+                    </SelectContent>
+                  </Select>
+                </div>
               <div className="flex items-center space-x-2">
                 <Checkbox
                   id={`current-${index}`}
@@ -848,7 +938,7 @@ export default function ProfileSection1({ onComplete, initialData, apiData }: Pr
                 />
                 <p className="text-sm text-muted-foreground">0/200</p>
               </div>
-
+              
               <div className="space-y-2">
                 <Label>Key Achievements (Optional)</Label>
                 <Textarea
@@ -863,6 +953,19 @@ export default function ProfileSection1({ onComplete, initialData, apiData }: Pr
                 />
                 <p className="text-sm text-muted-foreground">0/200</p>
               </div>
+              
+              <div className="space-y-2">
+                  <Label>Key Skills (optional)</Label>
+                  <Input
+                  type="input"
+                    onChange={(e) => {
+                      const newEducation = [...profileData.education]
+                      newEducation[index].percentage = e.target.value
+                      setProfileData((prev) => ({ ...prev, education: newEducation }))
+                    }}
+                    placeholder="Enter your skills to search"
+                  />
+                </div>
             </div>
           ))}
 
@@ -934,6 +1037,33 @@ export default function ProfileSection1({ onComplete, initialData, apiData }: Pr
                   }}
                   placeholder="Describe your project..."
                   className="min-h-24"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label>Start Date</Label>
+                <Input
+                  type="Date"
+                  value={project.associatedWith}
+                  onChange={(e) => {
+                    const newProjects = [...profileData.projects]
+                    newProjects[index].associatedWith = e.target.value
+                    setProfileData((prev) => ({ ...prev, projects: newProjects }))
+                  }}
+                  placeholder="Ex: Google"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>End Date</Label>
+                <Input
+                  type="Date"
+                  value={project.associatedWith}
+                  onChange={(e) => {
+                    const newProjects = [...profileData.projects]
+                    newProjects[index].associatedWith = e.target.value
+                    setProfileData((prev) => ({ ...prev, projects: newProjects }))
+                  }}
+                  placeholder="Ex: Google"
                 />
               </div>
             </div>

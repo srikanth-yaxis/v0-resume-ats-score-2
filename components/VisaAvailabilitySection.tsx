@@ -37,11 +37,11 @@ type Props = {
 
 // 30-country list (shared for nationality & preferred countries)
 const COUNTRIES_30 = [
-  "Australia", "Canada", "United States", "United Kingdom", "Germany", "France",
+  "India","United States", "Australia", "Canada", "United Kingdom", "Schengen", "Germany", "France",
   "Italy", "Spain", "Netherlands", "Belgium", "Switzerland", "Sweden", "Norway",
   "Denmark", "Finland", "Ireland", "Austria", "Portugal", "Poland", "Czech Republic",
   "Hungary", "Greece", "New Zealand", "Singapore", "United Arab Emirates", "Qatar",
-  "Saudi Arabia", "Japan", "South Korea", "India",
+  "Saudi Arabia", "Japan", "South Korea",
 ];
 
 export default function VisaAvailabilitySection({
@@ -79,7 +79,7 @@ export default function VisaAvailabilitySection({
               <div>
                 <Label className="flex items-center">
                   <Target className="w-4 h-4 mr-2" />
-                  Do you currently hold a valid visa?
+                  Work Authorization 
                 </Label>
                 <RadioGroup.Root
                   className="mt-2 grid grid-cols-2 gap-3"
@@ -242,7 +242,7 @@ export default function VisaAvailabilitySection({
               <div>
                 <Label htmlFor="availability" className="flex items-center">
                   <Clock className="w-4 h-4 mr-2" />
-                  Earliest start
+                  Willingness to travel
                 </Label>
                 <Select
                   value={value?.availability || undefined}

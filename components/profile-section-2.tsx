@@ -541,7 +541,7 @@ export default function ProfileSection2({ onComplete, initialData }: ProfileSect
         <CardContent className="space-y-6">
           {/* Languages */}
           <div className="space-y-4">
-            <h3 className="text-lg font-semibold">Languages</h3>
+            <h3 className="text-lg font-semibold">Which language are you proficient in</h3>
             {profileData.languages.map((lang, index) => (
               <div key={index} className="border rounded-lg p-4 space-y-4">
                 <div className="flex justify-between items-center">

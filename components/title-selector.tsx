@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 
 type TitleItem = { id: string; name: string };
 type ExperienceRange = "0-2" | "3-5" | "6-10" | "10+";
@@ -22,10 +21,13 @@ export interface TitleSelectorProps {
     limit?: number;
     page?: number;
     placeholder?: string;
-    className?: string;
     value?: SelectedTitle | null;
     onChange?: (title: SelectedTitle | null) => void;
-    title?: string
+    title?: string;
+    showExperience?: boolean;
+    className?: string;
+    label?: string;
+    variant?: string
 }
 
 const API_BASE = "https://emsiservices.com/titles/versions/latest/titles";
@@ -37,7 +39,11 @@ export default function TitleSelector({
     placeholder = "Search job titles (e.g. Solution Architect)",
     value,
     onChange,
-    title
+    title,
+    label = "",
+    className,
+    showExperience = true,
+    variant = "card",
 }: TitleSelectorProps) {
     const [query, setQuery] = useState("");
     const [open, setOpen] = useState(false);
@@ -49,7 +55,7 @@ export default function TitleSelector({
     const abortRef = useRef<AbortController | null>(null);
     const lastQueryRef = useRef<string | null>(null);
 
-    const token = "eyJhbGciOiJSUzI1NiIsImtpZCI6IjNDNjZCRjIzMjBGNkY4RDQ2QzJERDhCMjI0MEVGMTFENTZEQkY3MUYiLCJ0eXAiOiJKV1QiLCJ4NXQiOiJQR2FfSXlEMi1OUnNMZGl5SkE3eEhWYmI5eDgifQ.eyJuYmYiOjE3NTc5OTg0NzksImV4cCI6MTc1ODAwMjA3OSwiaXNzIjoiaHR0cHM6Ly9hdXRoLmVtc2ljbG91ZC5jb20iLCJhdWQiOlsiZW1zaV9vcGVuIiwiaHR0cHM6Ly9hdXRoLmVtc2ljbG91ZC5jb20vcmVzb3VyY2VzIl0sImNsaWVudF9pZCI6ImNlZXRveGR5YWxmOGZxNzUiLCJuYW1lIjoiUmFtZXNoIERlc2giLCJjb21wYW55IjoiRGVzaCIsImVtYWlsIjoicmFtZXNod2FyYW0xMkB5b3BtYWlsLmNvbSIsImlhdCI6MTc1Nzk5ODQ3OSwic2NvcGUiOlsiZW1zaV9vcGVuIl19.rXAqpW1zggK6a-AnRmR90L_ecbDOqMhY3EzBVYWfNhDhQkOpFUUqWt0iJcDN1S3fRPeuhH4JB-5FYeXbLDr38byklFnC90yIP-rxjw4p3C7YEAVwN9AGXkJJmnW4sMulUdrVpXIWIXt2CT_qC_QY-w-boieV31RvW3lrEstAunZrDQzoJ-udeaYkfYo9rHY2CsBNdK_6KwyJ2GE1yrN25U3jE0gB8ZH9J9x98llWTTEzrkh23rusvXWNUT5Gv8rA-SE8MZhYApAQY2BOpuProiLJ8TovNqvGjoooxFd2p3F_jZAHMRwdpGUvCkTENtK_Javv5c8vHJ5pSPi8FVQPdQ"
+    const token = "eyJhbGciOiJSUzI1NiIsImtpZCI6IjNDNjZCRjIzMjBGNkY4RDQ2QzJERDhCMjI0MEVGMTFENTZEQkY3MUYiLCJ0eXAiOiJKV1QiLCJ4NXQiOiJQR2FfSXlEMi1OUnNMZGl5SkE3eEhWYmI5eDgifQ.eyJuYmYiOjE3NTkxMzg4NTEsImV4cCI6MTc1OTE0MjQ1MSwiaXNzIjoiaHR0cHM6Ly9hdXRoLmVtc2ljbG91ZC5jb20iLCJhdWQiOlsiZW1zaV9vcGVuIiwiaHR0cHM6Ly9hdXRoLmVtc2ljbG91ZC5jb20vcmVzb3VyY2VzIl0sImNsaWVudF9pZCI6ImNlZXRveGR5YWxmOGZxNzUiLCJuYW1lIjoiUmFtZXNoIERlc2giLCJjb21wYW55IjoiRGVzaCIsImVtYWlsIjoicmFtZXNod2FyYW0xMkB5b3BtYWlsLmNvbSIsImlhdCI6MTc1OTEzODg1MSwic2NvcGUiOlsiZW1zaV9vcGVuIl19.ArUYsnhbaeaBtRonUxkR6-jtnxrPn1wkADdo_j79Xz5TJZ5SrYRlG7gxUNEqDwT8VEPQBhwvX0HagYRXXDTXkOgCoC82ljFFYrzhn07g13mCUYp_Sx-oCfOsDcHjOIZitfCUQRMe9AIA_f9-BSVXoTS94-G-wT3EwEf5AJo4t02f-BmVSNCQvJT53GpI88Qj_zHebWmh0Gg_apaK4V11gWzgEFLKoN9kuysTLN7h9qwrT5sJSm8bItt7ilguKeqBJCE98KBNM9QSkFbnJuKyMPPIiy924qFKvt4-rXCLVnnMQr3gMJl9e84zRlFgJO4gf6u9oyhoB-_qQbc0GizRYA"
 
     const authHeader = useMemo(() => {
         if (!token) return "";
@@ -58,7 +64,7 @@ export default function TitleSelector({
 
     const debouncedQuery = useDebouncedValue(query.trim(), 350);
     const controlledSelected = value ?? selected;
-    const showPrefilled = !!controlledSelected;  
+    const isPrefilled = !!title;
 
     const fetchTitles = useCallback(
         async (search: string) => {
@@ -115,7 +121,7 @@ export default function TitleSelector({
 
     useEffect(() => {
         // If a prefilled title exists, skip searching entirely.
-        if (showPrefilled) {
+        if (isPrefilled) {
             setSuggestions([]);
             setOpen(false);
             setIsLoading(false);
@@ -131,7 +137,7 @@ export default function TitleSelector({
             return;
         }
         fetchTitles(debouncedQuery);
-    }, [debouncedQuery, minChars, fetchTitles, showPrefilled]);
+    }, [debouncedQuery, minChars, fetchTitles, isPrefilled]);
 
     const selectTitle = useCallback(
         (item: TitleItem) => {
@@ -146,15 +152,15 @@ export default function TitleSelector({
     );
 
     const removeTitle = useCallback(() => {
-       
+
         setSelected(null);
         onChange?.(null);
         requestAnimationFrame(() => inputRef.current?.focus());
-    }, [onChange, showPrefilled]);
+    }, [onChange]);
 
     const setExperience = useCallback(
         (experience: ExperienceRange) => {
-            const base = selected ?? (showPrefilled && title ? { id: "prefilled", name: title } : null);
+            const base = (controlledSelected ?? (isPrefilled && title ? { id: "prefilled", name: title } : null)) as SelectedTitle | null;
             if (base) {
                 const updated = { ...base, experience };
                 setSelected(updated);
@@ -166,8 +172,7 @@ export default function TitleSelector({
 
     return (
         <div className={`w-full mt-5`}>
-            <label className="block text-l font-medium text-gray-700 mb-2">Job Title</label>
-            {!showPrefilled && !selected ? (
+            {!isPrefilled && !controlledSelected ? (
                 <div className="relative w-full max-w-[720px]">
                     <input
                         ref={inputRef}
@@ -209,44 +214,72 @@ export default function TitleSelector({
                     )}
                 </div>
             ) : (
-                <div className="flex gap-4 w-full">
-                    <div className="flex-1 max-w-4xl rounded-xl bg-gradient-to-br from-white to-[#e44126]/5 border-2 border-[#e44126]/20 shadow-xl p-8">
-                        <div className="flex items-center justify-between mb-6">
-                            <div className="flex-1 min-w-0">
-                                <h3
-                                    className="text-xl font-bold text-[#e44126] mb-1 truncate"
-                                    title={showPrefilled ? title! : selected!.name}
-                                >
-                                    {showPrefilled ? title : selected!.name}
-                                </h3>
-                                <p className="text-sm text-[#e44126]/70 font-medium">Selected Job Title</p>
-                            </div>
-                            <div className="ml-4">
+                <>
+                    {variant === "plain" ? (
+                        <div className="w-full max-w-[720px] rounded-lg border border-gray-200 bg-white p-4">
+                            {label && (
+                                <div className="text-sm font-medium text-gray-700 mb-1">{label}</div>
+                            )}
+                            <div className="flex items-center justify-between">
+                                <div className="text-base font-semibold text-gray-900 truncate"
+                                    title={isPrefilled ? title! : (controlledSelected?.name ?? "")}>
+                                    {isPrefilled ? title : (controlledSelected?.name ?? "")}
+                                </div>
                                 <button
                                     type="button"
-                                    className="rounded-lg border-2 border-[#e44126]/30 px-4 py-2 text-sm font-medium text-[#e44126] hover:bg-[#e44126]/10 hover:border-[#e44126]/50 transition-all duration-200 shadow-sm"
+                                    className="ml-3 rounded border px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
                                     onClick={removeTitle}
-                                    aria-label={`Remove ${showPrefilled ? title! : selected!.name}`}
                                     title="Remove title"
                                 >
                                     Remove
                                 </button>
                             </div>
                         </div>
+                    ) : (
+                        <div className="flex gap-2">
+                            <div className="w-full max-w-2xl rounded-lg bg-gradient-to-br from-white to-[#e44126]/6 border border-[#e44126]/20 shadow-md p-4">
+                                <div className="flex items-center justify-between mb-3">
+                                    <div className="flex-1 min-w-0">
+                                        <h3
+                                            className="text-lg font-bold text-[#e44126] mb-0.5 truncate leading-tight"
+                                            title={isPrefilled ? title! : (controlledSelected?.name ?? "")}
+                                        >
+                                            {isPrefilled ? title : (controlledSelected?.name ?? "")}
+                                        </h3>
+                                        <p className="text-xs text-[#e44126]/70 font-medium leading-snug">Selected Job Title</p>
+                                    </div>
+                                    <div className="ml-3 shrink-0">
+                                        <button
+                                            type="button"
+                                            className="rounded-md border border-[#e44126]/30 px-3 py-1.5 text-xs font-medium text-[#e44126] hover:bg-[#e44126]/10 hover:border-[#e44126]/50 transition-all duration-200 shadow-sm"
+                                            onClick={removeTitle}
+                                            title="Remove title"
+                                        >
+                                            Remove
+                                        </button>
+                                    </div>
+                                </div>
 
-                        <div className="max-w-lg">
-                            <label htmlFor="industry" className="block mb-1 text-sm font-medium text-gray-700">
-                                Total year of experience in this title
-                            </label>
-                            <input
-                                id="industry"
-                                type="number"
-                                placeholder="Enter your preferred industry"
-                                className="block rounded-lg border border-gray-300 p-2.5 focus:outline-none focus:ring-2 focus:ring-red-200"
-                            />
+                                <div className="max-w-lg">
+                                    {showExperience && (
+                                        <>
+                                            <label htmlFor="industry" className="block mb-0.5 text-xs font-medium text-gray-700">
+                                                Total year of experience
+                                            </label>
+                                            <input
+                                                id="industry"
+                                                type="number"
+                                                placeholder="Enter your total year of exp"
+                                                className="block rounded-lg border border-gray-300 p-2 focus:outline-none focus:ring-2 focus:ring-red-200 mt-2 text-sm"
+                                            />
+                                        </>
+                                    )}
+                                </div>
+                            </div>
                         </div>
-                    </div>
-                </div>
+
+                    )}
+                </>
             )}
         </div>
     );

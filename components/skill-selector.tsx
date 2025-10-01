@@ -39,8 +39,8 @@ export default function SkillSelector({
   minChars = 2,
   placeholder = "Search skills",
   className = "",
-  seedQuery = "pipe",
-  prefetchOnMount = true,
+  seedQuery = "",
+  prefetchOnMount = false,
   seedItems = [],
 }: SkillSelectorProps) {
   const [query, setQuery] = useState("")
@@ -52,13 +52,16 @@ export default function SkillSelector({
   const [secondarySelected, setSecondarySelected] = useState<SkillItem[]>([])
   const [numSelected, setNumselected] = useState(0)
   const [localSeed, setLocalSeed] = useState<SkillItem[]>(() => seedItems)
+  const originalSeedRef = useRef<SkillItem[]>(seedItems)
+  const orderIndex = useMemo(
+    () => new Map(originalSeedRef.current.map((s, i) => [s.id, i])),
+    []
+  )
 
-  // 🔹 search input only
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const lastQueryRef = useRef<string | null>(null)
 
-  // 🔹 per-skill upload state
   const [fileBySkill, setFileBySkill] = useState<Record<string, File | null>>({})
   const [uploadedNameBySkill, setUploadedNameBySkill] = useState<Record<string, string>>({})
   const [statusBySkill, setStatusBySkill] = useState<Record<string, "idle" | "uploading" | "success" | "error">>({})
@@ -99,16 +102,13 @@ export default function SkillSelector({
       if (!res.ok) throw new Error(`Upload failed (${res.status})`)
       setStatusBySkill((p) => ({ ...p, [skillId]: "success" }))
       setUploadedNameBySkill((p) => ({ ...p, [skillId]: file.name }))
-      // If your API returns a URL, you can call onCertChange here with it (per-skill).
-      // const { url: uploadedUrl } = await res.json()
-      // onCertChange?.({ name: file.name, url: uploadedUrl })
     } catch (e: any) {
       setStatusBySkill((p) => ({ ...p, [skillId]: "error" }))
       setErrorBySkill((p) => ({ ...p, [skillId]: e?.message || "Upload failed" }))
     }
   }
 
-  const token = "eyJhbGciOiJSUzI1NiIsImtpZCI6IjNDNjZCRjIzMjBGNkY4RDQ2QzJERDhCMjI0MEVGMTFENTZEQkY3MUYiLCJ0eXAiOiJKV1QiLCJ4NXQiOiJQR2FfSXlEMi1OUnNMZGl5SkE3eEhWYmI5eDgifQ.eyJuYmYiOjE3NTc5OTg0NzksImV4cCI6MTc1ODAwMjA3OSwiaXNzIjoiaHR0cHM6Ly9hdXRoLmVtc2ljbG91ZC5jb20iLCJhdWQiOlsiZW1zaV9vcGVuIiwiaHR0cHM6Ly9hdXRoLmVtc2ljbG91ZC5jb20vcmVzb3VyY2VzIl0sImNsaWVudF9pZCI6ImNlZXRveGR5YWxmOGZxNzUiLCJuYW1lIjoiUmFtZXNoIERlc2giLCJjb21wYW55IjoiRGVzaCIsImVtYWlsIjoicmFtZXNod2FyYW0xMkB5b3BtYWlsLmNvbSIsImlhdCI6MTc1Nzk5ODQ3OSwic2NvcGUiOlsiZW1zaV9vcGVuIl19.rXAqpW1zggK6a-AnRmR90L_ecbDOqMhY3EzBVYWfNhDhQkOpFUUqWt0iJcDN1S3fRPeuhH4JB-5FYeXbLDr38byklFnC90yIP-rxjw4p3C7YEAVwN9AGXkJJmnW4sMulUdrVpXIWIXt2CT_qC_QY-w-boieV31RvW3lrEstAunZrDQzoJ-udeaYkfYo9rHY2CsBNdK_6KwyJ2GE1yrN25U3jE0gB8ZH9J9x98llWTTEzrkh23rusvXWNUT5Gv8rA-SE8MZhYApAQY2BOpuProiLJ8TovNqvGjoooxFd2p3F_jZAHMRwdpGUvCkTENtK_Javv5c8vHJ5pSPi8FVQPdQ"
+  const token = "eyJhbGciOiJSUzI1NiIsImtpZCI6IjNDNjZCRjIzMjBGNkY4RDQ2QzJERDhCMjI0MEVGMTFENTZEQkY3MUYiLCJ0eXAiOiJKV1QiLCJ4NXQiOiJQR2FfSXlEMi1OUnNMZGl5SkE3eEhWYmI5eDgifQ.eyJuYmYiOjE3NTkxMzg4NTEsImV4cCI6MTc1OTE0MjQ1MSwiaXNzIjoiaHR0cHM6Ly9hdXRoLmVtc2ljbG91ZC5jb20iLCJhdWQiOlsiZW1zaV9vcGVuIiwiaHR0cHM6Ly9hdXRoLmVtc2ljbG91ZC5jb20vcmVzb3VyY2VzIl0sImNsaWVudF9pZCI6ImNlZXRveGR5YWxmOGZxNzUiLCJuYW1lIjoiUmFtZXNoIERlc2giLCJjb21wYW55IjoiRGVzaCIsImVtYWlsIjoicmFtZXNod2FyYW0xMkB5b3BtYWlsLmNvbSIsImlhdCI6MTc1OTEzODg1MSwic2NvcGUiOlsiZW1zaV9vcGVuIl19.ArUYsnhbaeaBtRonUxkR6-jtnxrPn1wkADdo_j79Xz5TJZ5SrYRlG7gxUNEqDwT8VEPQBhwvX0HagYRXXDTXkOgCoC82ljFFYrzhn07g13mCUYp_Sx-oCfOsDcHjOIZitfCUQRMe9AIA_f9-BSVXoTS94-G-wT3EwEf5AJo4t02f-BmVSNCQvJT53GpI88Qj_zHebWmh0Gg_apaK4V11gWzgEFLKoN9kuysTLN7h9qwrT5sJSm8bItt7ilguKeqBJCE98KBNM9QSkFbnJuKyMPPIiy924qFKvt4-rXCLVnnMQr3gMJl9e84zRlFgJO4gf6u9oyhoB-_qQbc0GizRYA"
 
   useEffect(() => {
     searchInputRef.current?.focus()
@@ -141,7 +141,7 @@ export default function SkillSelector({
 
       const url = new URL(API_BASE)
       if (search.length >= minChars) url.searchParams.set("q", search)
-      else url.searchParams.set("q", seedQuery)
+      else url.searchParams.set("", seedQuery)
       url.searchParams.set("limit", "20")
 
       setIsLoading(true)
@@ -156,10 +156,10 @@ export default function SkillSelector({
         const arr = Array.isArray(json?.data)
           ? json.data
           : Array.isArray(json?.skills)
-          ? json.skills
-          : Array.isArray(json?.results)
-          ? json.results
-          : []
+            ? json.skills
+            : Array.isArray(json?.results)
+              ? json.results
+              : []
         const items: SkillItem[] = arr
           .map((d: any) => ({
             id: (d && (d.id || d.uuid || d.code)) != null ? String(d.id || d.uuid || d.code) : undefined,
@@ -251,38 +251,62 @@ export default function SkillSelector({
 
   const removeSkill = useCallback(
     (id: string) => {
+      // find the removed item BEFORE mutating arrays
+      const removed =
+        primarySelected.find((s) => s.id === id) ||
+        secondarySelected.find((s) => s.id === id);
+
       setPrimarySelected((prev) => {
-        const next = prev.filter((s) => s.id !== id)
-        onChange?.(next)
-        onChangeBoth?.(next, secondarySelected)
-        return next
-      })
+        const next = prev.filter((s) => s.id !== id);
+        onChange?.(next);
+        onChangeBoth?.(next, secondarySelected);
+        return next;
+      });
       setSecondarySelected((prev) => {
-        const next = prev.filter((s) => s.id !== id)
-        onChangeBoth?.(primarySelected, next)
-        return next
-      })
-      // clear any per-skill upload state too
+        const next = prev.filter((s) => s.id !== id);
+        onChangeBoth?.(primarySelected, next);
+        return next;
+      });
+
+      // re-add chip to localSeed (if it came from seedItems)
+      if (removed) {
+        setLocalSeed((prev) => {
+          if (prev.some((s) => s.id === removed.id)) return prev; // already there
+          const merged = [...prev, { id: removed.id, name: removed.name }];
+          // keep original seed order
+          merged.sort(
+            (a, b) =>
+              (orderIndex.get(a.id) ?? Number.POSITIVE_INFINITY) -
+              (orderIndex.get(b.id) ?? Number.POSITIVE_INFINITY)
+          );
+          return merged;
+        });
+        setNumselected((n) => Math.max(0, n - 1));
+      }
+
+      // clear per-skill upload state
       setFileBySkill((p) => {
-        const { [id]: _, ...rest } = p
-        return rest
-      })
+        const { [id]: _, ...rest } = p;
+        return rest;
+      });
       setUploadedNameBySkill((p) => {
-        const { [id]: _, ...rest } = p
-        return rest
-      })
+        const { [id]: _, ...rest } = p;
+        return rest;
+      });
       setStatusBySkill((p) => {
-        const { [id]: _, ...rest } = p
-        return rest
-      })
+        const { [id]: _, ...rest } = p;
+        return rest;
+      });
       setErrorBySkill((p) => {
-        const { [id]: _, ...rest } = p
-        return rest
-      })
-      requestAnimationFrame(() => searchInputRef.current?.focus())
+        const { [id]: _, ...rest } = p;
+        return rest;
+      });
+
+      requestAnimationFrame(() => searchInputRef.current?.focus());
     },
-    [onChange, onChangeBoth, primarySelected, secondarySelected],
-  )
+    [onChange, onChangeBoth, primarySelected, secondarySelected, orderIndex]
+  );
+
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setQuery(e.target.value)
@@ -293,7 +317,9 @@ export default function SkillSelector({
 
   return (
     <div className={wrapperClass}>
-      <h3 style={{ marginTop: "10px" }}>Select your top 5 skills</h3>
+      <h3 style={{ marginTop: "10px" }}>
+        <span>Add up to 5 Primary and 5 Secondary skills</span>
+      </h3>
 
       <div className="mt-5 flex flex-wrap gap-2">
         {localSeed.map((s) => (
@@ -355,7 +381,12 @@ export default function SkillSelector({
       </div>
 
       {primarySelected.length > 0 && (
-        <h3 style={{ marginTop: "10px" }}>Mention upto 5 primary Skills</h3>
+        <h3 style={{ marginTop: "10px" }}>
+          Mention upto 5 primary Skills
+          <span className="ml-2 text-m text-gray-600">
+            ({primarySelected.length}/{MAX_SKILLS})
+          </span>
+        </h3>
       )}
 
       <div className="mt-4 grid grid-cols-1 gap-3">
@@ -501,7 +532,11 @@ export default function SkillSelector({
 
       {secondarySelected.length > 0 && (
         <>
-          <h3 style={{ marginTop: "14px" }}>Mention upto 5 Secondary Skills</h3>
+          <h3 style={{ marginTop: "14px" }}>Add upto 5 Secondary Skills
+            <span className="ml-2 text-m text-gray-600">
+              ({secondarySelected.length}/{MAX_SKILLS})
+            </span>
+          </h3>
           <div className="mt-6 grid grid-cols-1 gap-3">
             {secondarySelected.map((s) => (
               <div key={s.id} className="w-full rounded-xl bg-white border-2 border-[#e44126]/20 shadow-sm p-4">
